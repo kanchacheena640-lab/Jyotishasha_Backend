@@ -1,7 +1,8 @@
 # services/events_engine.py
 
 from datetime import datetime, timedelta
-from services.panchang_engine import calculate_panchang, _tithi_number_at
+from services.panchang_engine import calculate_panchang, _tithi_number_at, _tithi_start_end_ist
+from services.sun_calc import calculate_sunrise_sunset
 from services.moon_calc import get_moon_rise_set
 from services.lunar_month_engine import get_shivratri_type
 
@@ -32,6 +33,54 @@ def parse_datetime_safe(dt_str):
             continue
 
     return None
+
+
+# ==========================================================
+# OBSERVANCE-DAY HELPERS (Purnima, Shukla Chaturthi)
+# ==========================================================
+
+_FMT = "%Y-%m-%d %H:%M"
+
+
+def _naive(dt):
+    return dt.replace(tzinfo=None) if getattr(dt, "tzinfo", None) else dt
+
+
+def _tithi_span_in_day(panchang_data, target):
+    """(start, end, is_first_segment, is_last_segment) of the `target` tithi that
+    falls inside this Vedic day (sunrise -> next sunrise), taken from the
+    Panchang's own tithi segments; None if the tithi does not occur in this day."""
+    segments = (panchang_data.get("tithi_special") or {}).get("segments") or []
+    for i, seg in enumerate(segments):
+        try:
+            number = int(seg.get("number", 0))
+        except (TypeError, ValueError):
+            continue
+        if number != target:
+            continue
+        a = datetime.strptime(seg["start_ist"], _FMT)
+        b = datetime.strptime(seg["end_ist"], _FMT)
+        start, end, _ = _tithi_start_end_ist(a + (b - a) / 2)
+        return _naive(start), _naive(end), i == 0, i == len(segments) - 1
+    return None
+
+
+def _day_bounds(day, panchang_data, lat, lon, offset):
+    """(sunrise, sunset) naive IST of `day + offset`: exact when lat/lon are
+    known, otherwise this day's Panchang sunrise/sunset shifted by whole days."""
+    target = day + timedelta(days=offset)
+    if lat is not None and lon is not None:
+        sunrise, sunset = calculate_sunrise_sunset(target, lat, lon)
+        if sunrise and sunset:
+            return _naive(sunrise), _naive(sunset)
+    shift = timedelta(days=offset)
+    sunrise = datetime.strptime(f"{day} {panchang_data['sunrise']}", _FMT)
+    sunset = datetime.strptime(f"{day} {panchang_data['sunset']}", _FMT)
+    return sunrise + shift, sunset + shift
+
+
+def _overlap_seconds(a, b, c, d):
+    return max(0.0, (min(b, d) - max(a, c)).total_seconds())
 
 
 # ==========================================================
@@ -277,7 +326,17 @@ def find_next_amavasya(start_date, lat, lon, language="en", days_ahead=60):
 # PURNIMA DETECTOR
 # ==========================================================
 
-def get_purnima_details(panchang_data):
+def get_purnima_details(panchang_data, lat=None, lon=None):
+    """Purnima day = the FIRST day whose sunrise falls in Purnima (Udaya tithi;
+    when Purnima spans two sunrises, Vriddhi, only the first day counts). When
+    Purnima touches no sunrise at all (Kshaya: it begins after one sunrise and
+    ends before the next), it belongs to the day in which it occurs. A plain
+    sunrise check skipped such months (e.g. 23 Dec 2026 -> 22 Jan 2027) and
+    reported Vriddhi Purnima twice.
+    This is the Purnima (full-moon) DAY. It is not the Purnima Vrat (fasting)
+    day, which can fall one day earlier, on Chaturdashi, when Purnima begins by
+    Madhyahna of that day; the Vrat day is not computed here.
+    Validated against Drik Panchang Purnima days, New Delhi and Lucknow, 2025-2030."""
     try:
         t = panchang_data.get("tithi") or {}
 
@@ -287,12 +346,27 @@ def get_purnima_details(panchang_data):
         except (TypeError, ValueError):
             return None
 
-        if tithi_number != 15:   # (Vinayaka me 4)
-            return None
-
         date_str = panchang_data.get("date")
         if not date_str:
             return None
+
+        if tithi_number == 15:
+            tithi_start = parse_datetime_safe(t.get("start_ist"))
+            tithi_end = parse_datetime_safe(t.get("end_ist"))
+            paksha = t.get("paksha")
+            day = datetime.strptime(date_str, "%Y-%m-%d").date()
+            previous_sunrise = _day_bounds(day, panchang_data, lat, lon, -1)[0]
+            if tithi_start and tithi_start <= previous_sunrise:
+                return None                       # Vriddhi: the previous day owns it
+        else:
+            span = _tithi_span_in_day(panchang_data, 15)
+            # Kshaya only: Purnima starts after this sunrise AND ends before the
+            # next one; otherwise the next day's sunrise owns it.
+            if not span or span[2] or span[3]:
+                return None
+            tithi_start = parse_datetime_safe(span[0].strftime(_FMT))
+            tithi_end = parse_datetime_safe(span[1].strftime(_FMT))
+            paksha = "Shukla"
 
         return {
             "type": "purnima",
@@ -300,9 +374,9 @@ def get_purnima_details(panchang_data):
             "name_en": "Purnima",
             "name_hi": "पूर्णिमा",
             "slug": "purnima",
-            "tithi_start": parse_datetime_safe(t.get("start_ist")),
-            "tithi_end": parse_datetime_safe(t.get("end_ist")),
-            "paksha": t.get("paksha"),
+            "tithi_start": tithi_start,
+            "tithi_end": tithi_end,
+            "paksha": paksha,
         }
 
     except Exception as e:
@@ -316,7 +390,7 @@ def find_next_purnima(start_date, lat, lon, language="en", days_ahead=60):
 
         panchang = calculate_panchang(check_date, lat, lon, language)
 
-        purnima = get_purnima_details(panchang)
+        purnima = get_purnima_details(panchang, lat, lon)
 
         if purnima:
             return purnima
@@ -327,7 +401,30 @@ def find_next_purnima(start_date, lat, lon, language="en", days_ahead=60):
 # VINAYAKA / GANESH CHATURTHI DETECTOR
 # ==========================================================
 
-def get_vinayaka_chaturthi_details(panchang_data):
+def _chaturthi_observance_offset(panchang_data, span, lat, lon):
+    """Madhyahna-vyapini rule for Shukla Chaturthi (Vinayaka / Ganesh Chaturthi):
+    the day whose Madhyahna (3rd of 5 equal parts of sunrise..sunset) overlaps
+    Chaturthi most (earliest on a tie); if Chaturthi touches no Madhyahna, the
+    day on which it begins. Returns that day's offset from this Panchang day.
+    Validated against Drik Panchang (New Delhi) Vinayaka Chaturthi, 2025-2030."""
+    day = datetime.strptime(panchang_data["date"], "%Y-%m-%d").date()
+    start, end = span[0], span[1]
+    bounds = {k: _day_bounds(day, panchang_data, lat, lon, k) for k in (-1, 0, 1, 2)}
+    best, best_overlap = None, 0.0
+    for k in (-1, 0, 1):
+        if _overlap_seconds(start, end, bounds[k][0], bounds[k + 1][0]) <= 0:
+            continue                                   # Chaturthi is not in that Vedic day
+        sunrise, sunset = bounds[k]
+        length = sunset - sunrise
+        overlap = _overlap_seconds(start, end, sunrise + 2 * length / 5, sunrise + 3 * length / 5)
+        if overlap > best_overlap:
+            best, best_overlap = k, overlap
+    if best is None:
+        best = -1 if start < bounds[0][0] else 0
+    return best
+
+
+def get_vinayaka_chaturthi_details(panchang_data, lat=None, lon=None):
     try:
         t = panchang_data.get("tithi") or {}
         try:
@@ -335,13 +432,23 @@ def get_vinayaka_chaturthi_details(panchang_data):
         except (TypeError, ValueError):
             return None
 
-        # Shukla Chaturthi = 4
-        if tithi_number != 4:
-            return None
-
         date_str = panchang_data.get("date")
         if not date_str:
             return None
+
+        # Shukla Chaturthi = 4, observed on its Madhyahna day (not its sunrise day)
+        span = _tithi_span_in_day(panchang_data, 4)
+        if not span or _chaturthi_observance_offset(panchang_data, span, lat, lon) != 0:
+            return None
+
+        if tithi_number == 4:
+            tithi_start = parse_datetime_safe(t.get("start_ist"))
+            tithi_end = parse_datetime_safe(t.get("end_ist"))
+            paksha = t.get("paksha")
+        else:
+            tithi_start = parse_datetime_safe(span[0].strftime(_FMT))
+            tithi_end = parse_datetime_safe(span[1].strftime(_FMT))
+            paksha = "Shukla"
 
         month = panchang_data.get("month_name")
 
@@ -361,16 +468,16 @@ def get_vinayaka_chaturthi_details(panchang_data):
             "name_en": name_en,
             "name_hi": name_hi,
             "slug": slug,
-            "tithi_start": parse_datetime_safe(t.get("start_ist")),
-            "tithi_end": parse_datetime_safe(t.get("end_ist")),
-            "paksha": t.get("paksha"),
+            "tithi_start": tithi_start,
+            "tithi_end": tithi_end,
+            "paksha": paksha,
             "month": month,
         }
 
     except Exception as e:
         print(f"❌ Error in {__name__}: {str(e)}")
         return None
-    
+
 def find_next_vinayaka_chaturthi(start_date, lat, lon, language="en", days_ahead=60):
 
     for i in range(1, days_ahead + 1):
@@ -378,7 +485,7 @@ def find_next_vinayaka_chaturthi(start_date, lat, lon, language="en", days_ahead
 
         panchang = calculate_panchang(check_date, lat, lon, language)
 
-        chaturthi = get_vinayaka_chaturthi_details(panchang)
+        chaturthi = get_vinayaka_chaturthi_details(panchang, lat, lon)
 
         if chaturthi:
             return chaturthi

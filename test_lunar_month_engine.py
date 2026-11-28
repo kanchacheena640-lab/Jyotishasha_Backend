@@ -147,12 +147,11 @@ def series(fn, name):
 maha = series(find_next_shivratri, "Maha Shivratri")
 ganesh = series(find_next_vinayaka_chaturthi, "Ganesh Chaturthi")
 check("Maha Shivratri dates == Drik for all six years", maha == DRIK_MAHA, maha)
-# The month is now right every year. Two dates still differ from Drik because the
-# Chaturthi detector uses the tithi AT SUNRISE (unchanged here; separate rule issue):
-#   2026: Chaturthi begins 07:06 on 14 Sep (after sunrise) -> detector picks 15 Sep (Drik: 14 Sep, midday rule)
-#   2029: Chaturthi begins after sunrise 11 Sep and ends before sunrise 12 Sep -> never at sunrise, not detected
-check("Ganesh Chaturthi named in Bhadrapada: 2025/2027/2028/2030 exactly as Drik; known date-rule gaps 2026 (+1 day) and 2029 (not detected)",
-      ganesh == ["2025-08-27", "2026-09-15", "2027-09-04", "2028-08-23", "2030-09-01"], ganesh)
+# The month is right every year, and since the Madhyahna observance rule
+# (events_engine.get_vinayaka_chaturthi_details; see test_purnima_chaturthi.py)
+# the dates are too, including 2026 (Chaturthi begins 07:06 on 14 Sep) and the
+# Kshaya Chaturthi of 2029 that the old sunrise-only detector missed.
+check("Ganesh Chaturthi named in Bhadrapada on exactly Drik's dates, 2025-2030", ganesh == DRIK_GANESH, ganesh)
 check("no Chaturthi outside Bhadrapada is named Ganesh Chaturthi (old wrong Oct dates gone)", not any(g[5:7] == "10" for g in ganesh))
 
 print("\n[7] Ekadashi preserved (offset removed with the engine fix)")

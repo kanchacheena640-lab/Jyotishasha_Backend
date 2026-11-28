@@ -256,7 +256,7 @@ def api_purnima():
 
         panchang = calculate_panchang(current_date, lat, lon, "en")
 
-        today_purnima = get_purnima_details(panchang)
+        today_purnima = get_purnima_details(panchang, lat, lon)
 
         next_purnima = find_next_purnima(current_date, lat, lon, "en")
 
@@ -284,7 +284,7 @@ def api_vinayaka_chaturthi():
 
         panchang = calculate_panchang(current_date, lat, lon, "en")
 
-        today_vinayaka = get_vinayaka_chaturthi_details(panchang)
+        today_vinayaka = get_vinayaka_chaturthi_details(panchang, lat, lon)
 
         next_vinayaka = find_next_vinayaka_chaturthi(
             current_date, lat, lon, "en"
