@@ -95,33 +95,26 @@ def _build_fcm_data(message: RenderedMessage) -> dict:
     }
 
 
-def clear_invalid_fcm_token(app_user_id: int, token: str) -> None:
-    """N-FIX-2B -- extracted from this module's own _handle_invalid_token()
-    (unchanged behavior, same WHERE clause) so services/notification_engine.py
-    (A/B + Personalized Alerts) can reuse the identical, already-proven,
-    race-safe invalidation instead of a second, potentially-drifting
-    copy. This is the ONE place AppUser.fcm_token is ever cleared for a
-    definitively-invalid-token result, shared by Campaign C and A/B/Alerts
-    alike.
+def clear_invalid_fcm_token(app_user_id: int, token: str) -> bool:
+    """Clear the rejected token if it still belongs to this user.
 
-    Race-safe by construction: clears AppUser.fcm_token ONLY when BOTH
-    AppUser.id == app_user_id AND AppUser.fcm_token == token still hold
-    at UPDATE time -- so a token this exact recipient has since REFRESHED
-    (their row's fcm_token no longer equals the value that just failed,
-    the value resolved in-memory before THIS attempt) can never be
-    cleared by a stale result; the row simply fails to match and nothing
-    is touched. Never looks up a user by token alone -- id AND token are
-    both required to match the same row."""
+    Return whether a row matched. A refresh that replaced the rejected
+    token before the update remains intact.
+    """
+    from sqlalchemy import update
+
     from extensions import db
     from modules.models_user import AppUser
-    updated = (
-        AppUser.query.filter(AppUser.id == app_user_id, AppUser.fcm_token == token)
-        .update({'fcm_token': None}, synchronize_session=False)
+
+    statement = (
+        update(AppUser)
+        .where(AppUser.id == app_user_id, AppUser.fcm_token == token)
+        .values(fcm_token=None)
     )
-    if updated:
-        db.session.commit()
-    else:
-        db.session.rollback()
+    # Token cleanup must not commit or roll back pending notification writes.
+    with db.engine.begin() as connection:
+        result = connection.execute(statement)
+    return result.rowcount > 0
 
 
 def is_invalid_token_error(exc: Exception) -> bool:

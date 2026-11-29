@@ -21,6 +21,7 @@ from services.notification_engine import send_topic_notification
 from notifications.notification_models import UserNotification, NotificationLog
 from services.event_adapters.festival_adapter import normalize_events
 from services.relative_day import get_relative_day, TOMORROW
+from services.notification_engine import FcmDeliveryBatch
 from services.notification_lifecycle import (
     expiry_for_astro_event_notification,
     expiry_for_same_day_notification,
@@ -326,6 +327,7 @@ def run_daily_event_job():
        # ---------------------------
         # 🔹 STEP 5B: PERSONALIZED
         # ---------------------------
+        delivery_batch = FcmDeliveryBatch()
         total_sent = 0
         BATCH_SIZE = 500
         offset = 0
@@ -601,6 +603,7 @@ def run_daily_event_job():
                                 data={**c["data"], "notification_id": str(push_notification_id)},
                                 android_tag=c["android_tag"],
                                 app_user_id=user.id,
+                                batch=delivery_batch,
                             )
 
                         if success:
@@ -726,6 +729,7 @@ def run_daily_event_job():
 
             offset += BATCH_SIZE
 
+        delivery_batch.log_summary(slot)
         if total_sent == 0:
             print("⚠️ ALERT: No notifications sent")
 
@@ -784,6 +788,7 @@ def run_panchang_dismiss_job():
             "tag": "panchang_morning"
         }
 
+        delivery_batch = FcmDeliveryBatch()
         sent = 0
 
         for user in users:
@@ -793,10 +798,13 @@ def run_panchang_dismiss_job():
 
             success = send_data_only_notification(
                 token=token,
-                data=dismiss_data
+                data=dismiss_data,
+                app_user_id=user.id,
+                batch=delivery_batch,
             )
 
             if success:
                 sent += 1
 
+        delivery_batch.log_summary("dismiss_panchang")
         print(f"✅ Panchang dismiss sent: {sent}/{len(users)}")

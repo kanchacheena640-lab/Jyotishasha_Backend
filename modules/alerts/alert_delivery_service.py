@@ -41,7 +41,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Optional
 
-from services.notification_engine import send_push_notification
+from services.notification_engine import FcmDeliveryBatch, send_push_notification
 
 from modules.entitlement.entitlement_service import EntitlementService
 
@@ -175,6 +175,7 @@ def deliver_alert(
     now: Optional[datetime] = None,
     entitlement_service: Optional[EntitlementService] = None,
     repository: Optional[AlertPersistenceRepository] = None,
+    delivery_batch: Optional[FcmDeliveryBatch] = None,
 ) -> AlertDeliveryResult:
     """
     Attempts to deliver ONE persisted alert (profile_id, event_id).
@@ -240,7 +241,7 @@ def deliver_alert(
             profile_id=profile_id, event_id=event_id, severity=eligibility.severity,
         )
 
-    # ---- 5. Existing FCM Sender (unmodified) ----
+    # ---- 5. FCM send ----
     if not fcm_token:
         return AlertDeliveryResult(
             sent=False, stage="send", reason="profile has no fcm_token",
@@ -257,10 +258,12 @@ def deliver_alert(
     push_notification_id = uuid.uuid4()
 
     try:
+        batch_options = {"batch": delivery_batch} if delivery_batch is not None else {}
         success = send_push_notification(
             token=fcm_token, title=content["title"], body=content["body"],
             data={**content["data"], "notification_id": str(push_notification_id)},
             app_user_id=profile_id,
+            **batch_options,
         )
     except Exception as exc:
         return AlertDeliveryResult(

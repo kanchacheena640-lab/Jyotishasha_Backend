@@ -124,12 +124,14 @@ class FakeFcmSender:
     def __init__(self, result=True):
         self.result = result
         self.calls = []
+        self.batches = []
 
-    def __call__(self, *, token, title, body, data=None, android_tag=None, app_user_id=None):
+    def __call__(self, *, token, title, body, data=None, android_tag=None, app_user_id=None, batch=None):
         # N-FIX-2B: real send_push_notification() now accepts this
         # optional keyword; accepted here so the real caller passing it
         # unconditionally never raises against this fake.
         self.calls.append({"token": token, "event_id": (data or {}).get("event_id")})
+        self.batches.append(batch)
         return self.result
 
 
@@ -232,6 +234,11 @@ def main():
         check("Test 5: profile AFTER the failure still processed (job did not stop)", P_AFTER_FAILURE in spy.calls)
         row_after = repo.read(profile_id=P_AFTER_FAILURE, event_id="energy_high")
         check("Test 5: profile after the failure delivered successfully", row_after.last_delivered_at == now)
+        check(
+            "FCM sends share one delivery batch for the whole Alerts run",
+            len(sender.batches) >= 2 and sender.batches[0] is not None
+            and all(batch is sender.batches[0] for batch in sender.batches),
+        )
 
         # ==============================================================
         print("\n=== Test 6: multiple batches process correctly ===")

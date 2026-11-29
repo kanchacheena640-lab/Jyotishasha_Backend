@@ -1,21 +1,6 @@
-"""N-FIX-2B -- services/notification_engine.py::send_push_notification()
-invalid-FCM-token handling for Pipeline A/B + Personalized Alerts.
-
-Reuses (never reimplements) the exact classification/clearing already
-proven for Campaign C in notifications/firebase_transport.py
-(is_invalid_token_error()/clear_invalid_fcm_token(), extracted there
-from the pre-existing _handle_invalid_token()) -- this file proves the
-NEW A/B/Alerts-facing caller of that shared logic behaves correctly,
-never re-derives the classification itself.
-
-NO real Firebase call anywhere -- every test patches
-firebase_admin.messaging.send directly, using the REAL firebase_admin
-exception classes, exactly mirroring test_notification_firebase_
-transport.py's own established convention for this repo.
-
-Run via scripts/l3_local_verify.py so no Firebase/network/DDL slips in.
-"""
+"""Verify visible and silent FCM sends with a local DB and a mocked SDK."""
 import unittest
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from app import app
@@ -23,12 +8,14 @@ from extensions import db
 from modules.models_user import AppUser
 from modules.auth.models import User
 
-from services.notification_engine import send_push_notification
+from services.notification_engine import (
+    FcmDeliveryBatch,
+    send_data_only_notification,
+    send_push_notification,
+)
 
 
 class SendPushNotificationInvalidTokenTests(unittest.TestCase):
-    """Items A-D."""
-
     @classmethod
     def setUpClass(cls):
         cls.context = app.app_context(); cls.context.push()
@@ -63,11 +50,12 @@ class SendPushNotificationInvalidTokenTests(unittest.TestCase):
     # ------------------------------------------------------------
     def test_a_unregistered_error_returns_false_and_clears_the_failed_token(self):
         from firebase_admin import messaging
-        with patch('firebase_admin.messaging.send', side_effect=messaging.UnregisteredError('gone')):
+        with patch('firebase_admin.messaging.send', side_effect=messaging.UnregisteredError('gone')) as mock_send:
             result = send_push_notification(
                 token='token-user-a', title='t', body='b',
                 app_user_id=self.base + 100,
             )
+        self.assertEqual(mock_send.call_count, 1)
         self.assertFalse(result, "public bool contract must be preserved -- False on failure")
 
         user_a = db.session.get(AppUser, self.base + 100)
@@ -105,33 +93,23 @@ class SendPushNotificationInvalidTokenTests(unittest.TestCase):
     # C: token refreshed between the failed attempt and cleanup
     # ------------------------------------------------------------
     def test_c_token_refreshed_mid_attempt_is_never_cleared(self):
-        """The exact race N-FIX-2B must close: by the time the retry loop
-        exhausts and classification runs, the recipient may have already
-        refreshed their token to something new. The clear is scoped by
-        (AppUser.id == app_user_id AND AppUser.fcm_token == token) --
-        since the live row no longer equals the OLD token that actually
-        failed, the UPDATE must match zero rows and touch nothing."""
         from firebase_admin import messaging
 
-        original_send = messaging.send
-        call_count = {'n': 0}
-
         def flaky_then_refreshed(message):
-            # Simulate the token being refreshed by the client in the
-            # gap between this function's two internal retry attempts.
-            call_count['n'] += 1
-            if call_count['n'] == 1:
-                user_a = db.session.get(AppUser, self.base + 100)
-                user_a.fcm_token = 'brand-new-refreshed-token'
-                db.session.commit()
+            user_a = db.session.get(AppUser, self.base + 100)
+            user_a.fcm_token = 'brand-new-refreshed-token'
+            db.session.commit()
             raise messaging.UnregisteredError('gone')
 
-        with patch('firebase_admin.messaging.send', side_effect=flaky_then_refreshed):
+        batch = FcmDeliveryBatch()
+        with patch('firebase_admin.messaging.send', side_effect=flaky_then_refreshed) as mock_send:
             result = send_push_notification(
                 token='token-user-a', title='t', body='b',
-                app_user_id=self.base + 100,
+                app_user_id=self.base + 100, batch=batch,
             )
         self.assertFalse(result)
+        self.assertEqual(mock_send.call_count, 1)
+        self.assertEqual(batch.counts["cleanup_no_match"], 1)
 
         user_a = db.session.get(AppUser, self.base + 100)
         db.session.refresh(user_a)
@@ -139,6 +117,11 @@ class SendPushNotificationInvalidTokenTests(unittest.TestCase):
             user_a.fcm_token, 'brand-new-refreshed-token',
             "an invalid-token result for a STALE token value must never clear the CURRENT one",
         )
+        with patch('firebase_admin.messaging.send', return_value='accepted') as mock_send:
+            self.assertTrue(send_push_notification(
+                user_a.fcm_token, 't', 'b', app_user_id=user_a.id, batch=batch,
+            ))
+        self.assertEqual(mock_send.call_count, 1)
 
     # ------------------------------------------------------------
     # D: UnavailableError -> token untouched, retry count preserved
@@ -174,30 +157,130 @@ class SendPushNotificationInvalidTokenTests(unittest.TestCase):
     # ------------------------------------------------------------
     # Backward-compatibility: app_user_id is optional
     # ------------------------------------------------------------
-    def test_no_app_user_id_never_clears_anything_and_behaves_exactly_as_before(self):
-        """Every existing caller that predates N-FIX-2B (or any future
-        caller that genuinely doesn't know who this is for) must see
-        byte-identical behavior: still retries twice, still returns
-        False, never attempts a clear without an id to scope it by."""
+    def test_no_app_user_id_does_not_clear_or_retry_unregistered_token(self):
         from firebase_admin import messaging
         with patch('firebase_admin.messaging.send',
                    side_effect=messaging.UnregisteredError('gone')) as mock_send:
             result = send_push_notification(token='token-user-a', title='t', body='b')
         self.assertFalse(result)
-        self.assertEqual(mock_send.call_count, 2)
+        self.assertEqual(mock_send.call_count, 1)
 
         user_a = db.session.get(AppUser, self.base + 100)
         db.session.refresh(user_a)
         self.assertEqual(user_a.fcm_token, 'token-user-a',
                           "omitting app_user_id must never guess/clear by token alone")
 
+    def test_dismissal_cleans_token_and_batch_skips_it_across_payloads(self):
+        from firebase_admin import messaging
+
+        batch = FcmDeliveryBatch()
+        with patch('firebase_admin.messaging.send', side_effect=messaging.UnregisteredError('gone')) as mock_send:
+            self.assertFalse(send_data_only_notification(
+                'token-user-a', {'action': 'dismiss_panchang'},
+                app_user_id=self.base + 100, batch=batch,
+            ))
+            self.assertFalse(send_push_notification(
+                'token-user-a', 't', 'b', app_user_id=self.base + 100, batch=batch,
+            ))
+        self.assertEqual(mock_send.call_count, 1)
+        self.assertEqual(batch.counts["invalid_token"], 1)
+        self.assertEqual(batch.counts["cleanup_cleared"], 1)
+        self.assertEqual(batch.counts["skipped_invalid"], 1)
+        user = db.session.get(AppUser, self.base + 100)
+        db.session.refresh(user)
+        self.assertIsNone(user.fcm_token)
+
+    def test_dismissal_success_preserves_silent_payload(self):
+        batch = FcmDeliveryBatch()
+        data = {'action': 'dismiss_panchang', 'tag': 'panchang_morning'}
+        with patch('firebase_admin.messaging.send', return_value='accepted') as mock_send:
+            self.assertTrue(send_data_only_notification('token-user-a', data, batch=batch))
+        message = mock_send.call_args.args[0]
+        self.assertIsNone(message.notification)
+        self.assertEqual(message.data, data)
+        self.assertEqual(batch.counts["accepted"], 1)
+        with patch('builtins.print') as log:
+            batch.log_summary('dismiss_panchang')
+        self.assertIn('accepted=1', log.call_args.args[0])
+        self.assertNotIn('token-user-a', log.call_args.args[0])
+
+    def test_dismissal_job_cleans_bad_token_and_sends_to_valid_recipient(self):
+        from firebase_admin import messaging
+        from services.event_scheduler import run_panchang_dismiss_job
+
+        recipient_ids = [self.base + 100, self.base + 101]
+        attempts = []
+
+        def send(message):
+            attempts.append(message.token)
+            if message.token == 'token-user-a':
+                raise messaging.UnregisteredError('gone')
+            return 'accepted'
+
+        with (
+            patch('services.event_scheduler.create_app', return_value=app),
+            patch('services.event_scheduler.AstroEvent') as event,
+            patch('services.event_scheduler.NotificationLog') as log,
+            patch('firebase_admin.messaging.send', side_effect=send),
+            patch('builtins.print') as output,
+        ):
+            event.query.filter_by.return_value.first.return_value = SimpleNamespace(id=1)
+            log.query.filter_by.return_value.all.return_value = [
+                SimpleNamespace(user_id=user_id) for user_id in recipient_ids
+            ]
+            run_panchang_dismiss_job()
+
+        self.assertCountEqual(attempts, ['token-user-a', 'token-user-b'])
+        self.assertIsNone(db.session.get(AppUser, recipient_ids[0]).fcm_token)
+        self.assertEqual(db.session.get(AppUser, recipient_ids[1]).fcm_token, 'token-user-b')
+        summary = next(
+            call.args[0] for call in output.call_args_list
+            if call.args[0].startswith('FCM delivery summary')
+        )
+        self.assertIn('accepted=1', summary)
+        self.assertIn('cleanup_cleared=1', summary)
+        self.assertNotIn('token-user', summary)
+
+    def test_failed_cleanup_still_suppresses_token_for_batch(self):
+        from firebase_admin import messaging
+
+        batch = FcmDeliveryBatch()
+        with (
+            patch('firebase_admin.messaging.send', side_effect=messaging.UnregisteredError('gone')) as mock_send,
+            patch('notifications.firebase_transport.clear_invalid_fcm_token', side_effect=RuntimeError),
+        ):
+            for _ in range(2):
+                self.assertFalse(send_data_only_notification(
+                    'token-user-a', app_user_id=self.base + 100, batch=batch,
+                ))
+        self.assertEqual(mock_send.call_count, 1)
+        self.assertEqual(batch.counts["cleanup_error"], 1)
+        self.assertEqual(batch.counts["skipped_invalid"], 1)
+
+    def test_cleanup_does_not_commit_callers_pending_changes(self):
+        from firebase_admin import messaging
+
+        user_b = db.session.get(AppUser, self.base + 101)
+        user_b.lang = 'hi'
+        with patch('firebase_admin.messaging.send', side_effect=messaging.UnregisteredError('gone')):
+            self.assertFalse(send_push_notification(
+                'token-user-a', 't', 'b', app_user_id=self.base + 100,
+            ))
+        db.session.rollback()
+        self.assertEqual(user_b.lang, 'en')
+        self.assertIsNone(db.session.get(AppUser, self.base + 100).fcm_token)
+
     def test_successful_send_returns_true_unchanged(self):
-        with patch('firebase_admin.messaging.send', return_value='projects/x/messages/1'):
+        with patch('firebase_admin.messaging.send', return_value='projects/x/messages/1') as mock_send:
             result = send_push_notification(
-                token='token-user-a', title='t', body='b',
-                app_user_id=self.base + 100,
+                token='token-user-a', title='t', body='b', data={'count': 2},
+                android_tag='panchang_morning', app_user_id=self.base + 100,
             )
         self.assertTrue(result)
+        message = mock_send.call_args.args[0]
+        self.assertEqual((message.notification.title, message.notification.body), ('t', 'b'))
+        self.assertEqual(message.data, {'count': '2'})
+        self.assertEqual(message.android.notification.tag, 'panchang_morning')
         user_a = db.session.get(AppUser, self.base + 100)
         db.session.refresh(user_a)
         self.assertEqual(user_a.fcm_token, 'token-user-a')

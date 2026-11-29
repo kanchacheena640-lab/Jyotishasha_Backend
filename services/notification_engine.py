@@ -1,7 +1,7 @@
 from datetime import datetime, timedelta, timezone
 from models import AstroEvent
 from firebase_admin import messaging
-from collections import defaultdict
+from collections import Counter, defaultdict
 
 # 🔥 GLOBAL IST
 IST = timezone(timedelta(hours=5, minutes=30))
@@ -151,120 +151,121 @@ def sort_by_priority(events):
 # -------------------------------
 # 🔹 SEND PUSH
 # -------------------------------
-def send_push_notification(token, title, body, data=None, android_tag=None, *, app_user_id=None):
-    """
-    N-FIX-2B -- `app_user_id` is a new, OPTIONAL, keyword-only parameter
-    (default None): the public contract (positional token/title/body/
-    data/android_tag, boolean return) is completely unchanged for any
-    existing caller that doesn't pass it. When supplied, it enables safe
-    invalid-token cleanup on a definitively-dead token (see below) --
-    when omitted, this function behaves byte-for-byte as before (still
-    retries twice, still returns True/False, just never clears a token,
-    exactly like today). Every real production caller (services/
-    event_scheduler.py, modules/alerts/alert_delivery_service.py,
-    notifications/notification_routes.py) already has the AppUser id in
-    scope at its own call site and has been updated to pass it.
+class FcmDeliveryBatch:
+    """Track rejected tokens and aggregate counts for one scheduler execution."""
 
-    Token invalidation reuses notifications/firebase_transport.py's own
-    already-proven classification/clearing (Campaign C) rather than a
-    second, potentially-drifting copy -- see is_invalid_token_error()/
-    clear_invalid_fcm_token() there. Race-safe: the clear only applies
-    when AppUser.id == app_user_id AND AppUser.fcm_token == token BOTH
-    still match at UPDATE time, so a token this recipient has since
-    refreshed is never wrongly cleared -- never looked up by token alone.
+    def __init__(self):
+        self.rejected_tokens = set()
+        self.counts = Counter({
+            "attempts": 0,
+            "accepted": 0,
+            "invalid_token": 0,
+            "other_attempt_failure": 0,
+            "other_failure": 0,
+            "skipped_invalid": 0,
+            "cleanup_cleared": 0,
+            "cleanup_no_match": 0,
+            "cleanup_error": 0,
+        })
 
-    The existing two-attempt retry loop is completely unchanged: this
-    only adds a side effect (clearing a proven-dead token) AFTER both
-    attempts are exhausted, classified from whichever exception the
-    last attempt raised -- it does not skip/shorten a retry for a token
-    already known to be dead, exactly preserving today's behavior.
-    """
-    try:
-        if not token:
-            return False
+    def log_summary(self, job):
+        counts = " ".join(f"{name}={count}" for name, count in self.counts.items())
+        print(f"FCM delivery summary job={job} {counts}")
 
-        # 🔥 FCM requires string values
-        safe_data = {k: str(v) for k, v in (data or {}).items()}
 
-        # android_tag is opt-in (None by default -- every existing caller
-        # is unaffected). Only the Morning Panchang send passes it, so it
-        # can carry an Android notification tag without touching title,
-        # body, data, or any other notification type.
-        android_config = (
-            messaging.AndroidConfig(
-                notification=messaging.AndroidNotification(tag=android_tag)
-            )
-            if android_tag else None
-        )
+def _send_fcm(message, app_user_id, batch, max_attempts):
+    from notifications.firebase_transport import clear_invalid_fcm_token, is_invalid_token_error
 
-        last_exception = None
-        for attempt in range(2):  # retry 2 times
-            try:
-                message = messaging.Message(
-                    notification=messaging.Notification(
-                        title=title,
-                        body=body
-                    ),
-                    data=safe_data,
-                    token=token,
-                    android=android_config
-                )
-
-                response = messaging.send(message)
-                print(f"✅ Sent → {response}")
-                return True
-
-            except Exception as e:
-                last_exception = e
-                print(f"⚠️ Retry {attempt + 1} failed: {str(e)}")
-
-        # N-FIX-2B -- both attempts exhausted. If the caller identified
-        # who this was for AND the failure is one of the two definitively
-        # invalid-token types (never a transient/unknown one), clear the
-        # dead token so future runs stop retrying it forever. A cleared
-        # token is self-healing on the client (FcmTokenManager re-uploads
-        # the current token on every authenticated app start), so this
-        # never has an identity/account side effect.
-        if app_user_id is not None and last_exception is not None:
-            from notifications.firebase_transport import is_invalid_token_error, clear_invalid_fcm_token
-            if is_invalid_token_error(last_exception):
-                clear_invalid_fcm_token(app_user_id, token)
-
+    token = message.token
+    if token in batch.rejected_tokens:
+        batch.counts["skipped_invalid"] += 1
         return False
 
-    except Exception as e:
-        print(f"❌ Error sending notification: {str(e)}")
-        return False
+    for _ in range(max_attempts):
+        batch.counts["attempts"] += 1
+        try:
+            messaging.send(message)
+        except Exception as exc:
+            if not is_invalid_token_error(exc):
+                batch.counts["other_attempt_failure"] += 1
+                continue
 
-# -------------------------------
-# 🔹 SEND DATA-ONLY (silent) NOTIFICATION
-# -------------------------------
-def send_data_only_notification(token, data=None):
-    """
-    Sends a data-only FCM message -- no `notification` block, no title,
-    no body. Used for silent device-side signals (e.g. the 5 PM Panchang
-    dismiss). Deliberately a separate function from send_push_notification()
-    so no visible-notification send path can accidentally lose its
-    notification block.
-    """
-    try:
-        if not token:
+            batch.rejected_tokens.add(token)
+            batch.counts["invalid_token"] += 1
+            if app_user_id is not None:
+                try:
+                    cleared = clear_invalid_fcm_token(app_user_id, token)
+                except Exception:
+                    batch.counts["cleanup_error"] += 1
+                else:
+                    outcome = "cleanup_cleared" if cleared else "cleanup_no_match"
+                    batch.counts[outcome] += 1
             return False
 
-        safe_data = {k: str(v) for k, v in (data or {}).items()}
-
-        message = messaging.Message(
-            data=safe_data,
-            token=token
-        )
-
-        response = messaging.send(message)
-        print(f"✅ Data-only sent → {response}")
+        batch.counts["accepted"] += 1
         return True
 
-    except Exception as e:
-        print(f"❌ Error sending data-only notification: {str(e)}")
+    batch.counts["other_failure"] += 1
+    return False
+
+
+def send_push_notification(token, title, body, data=None, android_tag=None, *, app_user_id=None, batch=None):
+    """Send a visible push, preserving the existing boolean result."""
+    if not token:
         return False
+
+    if batch is None:
+        batch = FcmDeliveryBatch()
+        job = "visible_push"
+    else:
+        job = None
+
+    try:
+        message = messaging.Message(
+            notification=messaging.Notification(title=title, body=body),
+            data={key: str(value) for key, value in (data or {}).items()},
+            token=token,
+            android=(
+                messaging.AndroidConfig(notification=messaging.AndroidNotification(tag=android_tag))
+                if android_tag else None
+            ),
+        )
+        return _send_fcm(message, app_user_id, batch, max_attempts=2)
+    except Exception:
+        batch.counts["other_failure"] += 1
+        return False
+    finally:
+        if job:
+            batch.log_summary(job)
+
+
+# -------------------------------
+# SEND DATA-ONLY (silent) NOTIFICATION
+# -------------------------------
+def send_data_only_notification(token, data=None, *, app_user_id=None, batch=None):
+    """Send a data-only message without a visible notification payload."""
+    if not token:
+        return False
+
+    if batch is None:
+        batch = FcmDeliveryBatch()
+        job = "data_only"
+    else:
+        job = None
+
+    try:
+        message = messaging.Message(
+            data={key: str(value) for key, value in (data or {}).items()},
+            token=token,
+        )
+        return _send_fcm(message, app_user_id, batch, max_attempts=1)
+    except Exception:
+        batch.counts["other_failure"] += 1
+        return False
+    finally:
+        if job:
+            batch.log_summary(job)
+
 
 # -------------------------------
 # 🔹 SEND TOPIC NOTIFICATION
