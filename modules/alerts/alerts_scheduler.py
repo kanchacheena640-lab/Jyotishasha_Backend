@@ -93,6 +93,7 @@ from modules.entitlement.entitlement_service import EntitlementService
 
 from modules.alerts.alert_ai_content_service import ensure_ai_content_for_selected_rows
 from modules.alerts.alert_delivery_service import deliver_alert, _emit_alert_notification_events
+from services.notification_engine import FcmDeliveryBatch
 from modules.alerts.entitlement_gate import has_alerts_access
 from modules.alerts.notification_content_adapter import AlertContentError, build_alert_notification_content
 from modules.alerts.persistence_repository import AlertPersistenceRepository
@@ -207,6 +208,7 @@ def run_daily_alerts_job(
     started = time.monotonic()
     now = now or datetime.utcnow()
     summary = AlertsJobSummary()
+    delivery_batch = FcmDeliveryBatch()
 
     entitlement_service = entitlement_service or EntitlementService()
     detection_service = detection_service or ProfileDetectionService()
@@ -240,6 +242,7 @@ def run_daily_alerts_job(
                     detection_service=detection_service,
                     repository=repository,
                     summary=summary,
+                    delivery_batch=delivery_batch,
                 )
 
             offset += batch_size
@@ -252,6 +255,7 @@ def run_daily_alerts_job(
         lock_conn.close()
 
     summary.duration_seconds = time.monotonic() - started
+    delivery_batch.log_summary("alerts")
     print(f"Alerts job summary: {summary.to_dict()}")
     return summary
 
@@ -282,6 +286,7 @@ def _process_one_profile(
     detection_service: ProfileDetectionService,
     repository: AlertPersistenceRepository,
     summary: AlertsJobSummary,
+    delivery_batch: FcmDeliveryBatch,
 ) -> None:
     """
     Steps 1-7 of this phase's Per-Profile Flow. Isolated: any
@@ -455,6 +460,7 @@ def _process_one_profile(
                 profile_id=profile_id,
                 event_id=alert_row.event_id,
                 fcm_token=fcm_token,
+                delivery_batch=delivery_batch,
                 now=now,
                 entitlement_service=entitlement_service,
                 repository=repository,
