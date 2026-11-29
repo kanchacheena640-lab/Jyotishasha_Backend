@@ -4,8 +4,10 @@ import traceback
 from flask import Blueprint, request, jsonify
 from services.panchang_engine import calculate_panchang, today_and_tomorrow
 from services.muhurth_engine import (
+    SUPPORTED_ACTIVITIES,
     next_best_dates,
-    next_best_dates_for_month
+    next_best_dates_for_month,
+    normalize_activity,
 )
 from datetime import datetime, timedelta
 from services.sun_calc import calculate_sunrise_sunset
@@ -21,7 +23,10 @@ def _with_kharmas_awareness(response, activity, lat, lon, language, window_start
     naamkaran, return a NEW response dict whose results carry additive
     "kharmas" metadata plus a top-level "kharmas_awareness" block. Every other
     activity, and ANY failure, returns `response` itself untouched -- the
-    annotator works on a deep copy and the swap happens only after it succeeded."""
+    annotator works on a deep copy and the swap happens only after it succeeded.
+    Uses the validated rule-file name, so every supported alias
+    ("grah-pravesh", "grah pravesh") gets the same advisory as "grah_pravesh"."""
+    activity = normalize_activity(activity) or activity
     if awareness_level(activity) is None:
         return response
     try:
@@ -37,6 +42,20 @@ def _with_kharmas_awareness(response, activity, lat, lon, language, window_start
         return response
 
 # ------------------- HELPER ------------------- #
+def _activity_error(activity):
+    """(response, status) when `activity` is missing or unsupported, else None.
+    Checked BEFORE any other field is parsed, so a bad activity is always a 400
+    (never a 500 from a missing rule file) and can never select a file outside rules/."""
+    if not activity:
+        return jsonify({"error": "Missing 'activity' field"}), 400
+    if normalize_activity(activity) is None:
+        return jsonify({
+            "error": "Unsupported activity",
+            "supported_activities": list(SUPPORTED_ACTIVITIES),
+        }), 400
+    return None
+
+
 def validate_lat_lon(data):
     lat = data.get("latitude")
     lon = data.get("longitude")
@@ -104,13 +123,18 @@ def api_muhurth_list():
         print(">> Muhurth Payload Received:", data)
 
         activity = data.get("activity")
-        lat = float(data.get("latitude"))
-        lon = float(data.get("longitude"))
-        days = int(data.get("days", 30))
-        top_k = int(data.get("top_k", 10))
+        error = _activity_error(activity)
+        if error:
+            return error
 
-        if not activity:
-            return jsonify({"error": "Missing 'activity' field"}), 400
+        lat, lon, coord_error = validate_lat_lon(data)
+        if coord_error:
+            return jsonify({"error": coord_error}), 400
+        try:
+            days = int(data.get("days", 30))
+            top_k = int(data.get("top_k", 10))
+        except (TypeError, ValueError):
+            return jsonify({"error": "Invalid days/top_k format"}), 400
 
         # ⭐ SAFE LANGUAGE HANDLING (Same rule as Panchang)
         language = (data.get("language") or data.get("lang") or "en").lower()
@@ -174,19 +198,22 @@ def api_muhurth_month():
         print(">> Muhurth Month Payload Received:", data)
 
         activity = data.get("activity")
+        error = _activity_error(activity)
+        if error:
+            return error
 
-        if not activity:
-            return jsonify({
-                "error": "Missing 'activity' field"
-            }), 400
+        try:
+            month = int(data.get("month"))
+            year = int(data.get("year"))
+            top_k = int(data.get("top_k", 50))
+        except (TypeError, ValueError):
+            return jsonify({"error": "month and year required (integers)"}), 400
+        if not 1 <= month <= 12 or not 1 <= year <= 9998:
+            return jsonify({"error": "month must be 1-12 and year a valid year"}), 400
 
-        month = int(data.get("month"))
-        year = int(data.get("year"))
-
-        lat = float(data.get("latitude"))
-        lon = float(data.get("longitude"))
-
-        top_k = int(data.get("top_k", 50))
+        lat, lon, coord_error = validate_lat_lon(data)
+        if coord_error:
+            return jsonify({"error": coord_error}), 400
 
         language = (
             data.get("language")
