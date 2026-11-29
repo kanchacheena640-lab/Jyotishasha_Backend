@@ -97,8 +97,31 @@ def translate_item_to_hindi(item):
     }
 
 # -------------------- LOAD RULES --------------------
-def _load_rules(activity):
+# The supported activities are exactly the shipped rule files (rules/<name>.json).
+SUPPORTED_ACTIVITIES = tuple(sorted(
+    name[:-5] for name in os.listdir(RULES_DIR) if name.endswith(".json")
+))
+
+
+class UnsupportedActivityError(ValueError):
+    """The requested activity has no rule file (unknown name or unsafe path)."""
+
+
+def normalize_activity(activity):
+    """Rule-file name for `activity` ("grah-pravesh" / "grah pravesh" ->
+    "grah_pravesh", as before), or None when it is not a supported activity.
+    Only names from SUPPORTED_ACTIVITIES are accepted, so an activity can never
+    resolve to a path outside rules/."""
+    if not isinstance(activity, str):
+        return None
     safe_name = activity.replace("-", "_").replace(" ", "_")
+    return safe_name if safe_name in SUPPORTED_ACTIVITIES else None
+
+
+def _load_rules(activity):
+    safe_name = normalize_activity(activity)
+    if safe_name is None:
+        raise UnsupportedActivityError(f"Unsupported activity: {activity!r}")
     file_path = os.path.join(RULES_DIR, f"{safe_name}.json")
     with open(file_path, encoding="utf-8") as f:
         return json.load(f), file_path
