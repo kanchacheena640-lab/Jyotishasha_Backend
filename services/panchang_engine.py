@@ -53,6 +53,40 @@ RAHU_INDEX_OF_DAY = {
     6: 7   # Sunday
 }
 
+# Gulika and Yamaganda: one of the 8 equal daytime parts (sunrise->sunset),
+# 0-based part index by Python weekday (Monday = 0). Same convention as
+# RAHU_INDEX_OF_DAY above.
+GULIKA_INDEX_OF_DAY = {
+    0: 5,  # Monday     (part 6)
+    1: 4,  # Tuesday    (part 5)
+    2: 3,  # Wednesday  (part 4)
+    3: 2,  # Thursday   (part 3)
+    4: 1,  # Friday     (part 2)
+    5: 0,  # Saturday   (part 1)
+    6: 6,  # Sunday     (part 7)
+}
+
+YAMAGANDA_INDEX_OF_DAY = {
+    0: 3,  # Monday     (part 4)
+    1: 2,  # Tuesday    (part 3)
+    2: 1,  # Wednesday  (part 2)
+    3: 0,  # Thursday   (part 1)
+    4: 6,  # Friday     (part 7)
+    5: 5,  # Saturday   (part 6)
+    6: 4,  # Sunday     (part 5)
+}
+
+BHADRA_DESCRIPTION = {
+    True: (
+        "Bhadra (Vishti Karana) falls in today's Panchang day. Avoid starting auspicious work such as marriage, griha pravesh, mundan or a new venture during this period.",
+        "आज के पंचांग दिवस में भद्रा (विष्टि करण) है। इस अवधि में विवाह, गृह प्रवेश, मुंडन या नया काम जैसे शुभ कार्य शुरू करने से बचें।",
+    ),
+    False: (
+        "There is no Bhadra (Vishti Karana) between today's sunrise and tomorrow's sunrise.",
+        "आज के सूर्योदय से कल के सूर्योदय तक भद्रा (विष्टि करण) नहीं है।",
+    ),
+}
+
 # --- Hindi mappings (for language == "hi") ---
 WEEKDAYS_HI = {
     "Monday": "सोमवार",
@@ -316,6 +350,22 @@ def _rahu_kaal(date, sunrise, sunset):
     start = sunrise + timedelta(seconds=slot * idx)
     return start, start + timedelta(seconds=slot)
 
+def _day_part(sunrise, sunset, index_of_day):
+    """One of the 8 equal daytime parts, chosen by weekday (Gulika, Yamaganda)."""
+    sunrise, sunset = _normalize_day_window(sunrise, sunset)
+    slot = (sunset - sunrise).total_seconds() / 8.0
+    start = sunrise + timedelta(seconds=slot * index_of_day[sunrise.weekday()])
+    return start, start + timedelta(seconds=slot)
+
+
+def _gulika_kaal(sunrise, sunset):
+    return _day_part(sunrise, sunset, GULIKA_INDEX_OF_DAY)
+
+
+def _yamaganda(sunrise, sunset):
+    return _day_part(sunrise, sunset, YAMAGANDA_INDEX_OF_DAY)
+
+
 def _abhijit(sunrise, sunset):
     sunrise, sunset = _normalize_day_window(sunrise, sunset)
 
@@ -405,31 +455,102 @@ def _nakshatra_transition_times(start_dt, end_dt, step_min=30):
 
     return transitions
 
+def _karan_slot_at(dt_ist):
+    """Karan slot 1..60 (each = 6 degrees of Moon-Sun elongation)."""
+    sun, moon = sidereal_longitudes(dt_ist)
+    diff = (moon - sun) % 360.0
+    return min(int(diff // 6.0) + 1, 60)
+
+
+def _karan_name_for_slot(slot):
+    """Standard karan cycle: slot 1 Kimstughna; slots 2..57 the 7 movable
+    karans 8 times (Bava ... Vishti); 58 Shakuni, 59 Chatushpada, 60 Naga."""
+    if slot == 1:
+        return "Kimstughna"
+    if 2 <= slot <= 57:
+        return KARANS_REPEATING[(slot - 2) % 7]
+    if slot == 58:
+        return "Shakuni"
+    if slot == 59:
+        return "Chatushpada"
+    if slot == 60:
+        return "Naga"
+    return "Unknown"
+
+
+def _is_vishti_slot(slot):
+    return _karan_name_for_slot(slot) == "Vishti (Bhadra)"
+
+
 def _karan_at(dt_ist):
     """
     Exact Karan at specific IST datetime.
     Used for festival-level precision (Holika Dahan etc).
     """
-    sun, moon = sidereal_longitudes(dt_ist)
-    diff = (moon - sun) % 360.0
+    slot = _karan_slot_at(dt_ist)
+    return _karan_name_for_slot(slot), slot
 
-    # 1..60 karan slots (each = 6 degrees)
-    slot = int(diff // 6.0) + 1
 
-    if slot == 1:
-        return "Kimstughna", slot
-    if 2 <= slot <= 56:
-        return KARANS_REPEATING[(slot - 2) % 7], slot
-    if slot == 57:
-        return "Shakuni", slot
-    if slot == 58:
-        return "Chatushpada", slot
-    if slot == 59:
-        return "Naga", slot
-    if slot == 60:
-        return "Vishti (Bhadra)", slot
+def _binary_karan_change(t0, t1):
+    base = _karan_slot_at(t0)
+    for _ in range(24):
+        mid = t0 + (t1 - t0) / 2
+        if _karan_slot_at(mid) == base:
+            t0 = mid
+        else:
+            t1 = mid
+    return t1
 
-    return "Unknown", slot
+
+def _bhadra_periods(start_dt, end_dt, step_min=30):
+    """Vishti (Bhadra) karan spans that overlap [start_dt, end_dt), clipped
+    to that window. Returns [(start, end, starts_before_window, ends_after_window)].
+    A karan lasts ~9-13 h, so a 30 min scan cannot skip one."""
+    step = timedelta(minutes=step_min)
+    periods = []
+    cur_start = start_dt
+    cur_slot = _karan_slot_at(start_dt)
+    t = start_dt
+    while t < end_dt:
+        nxt = min(t + step, end_dt)
+        slot = _karan_slot_at(nxt)
+        if slot != cur_slot:
+            change = _binary_karan_change(t, nxt)
+            if _is_vishti_slot(cur_slot):
+                periods.append((cur_start, change, cur_start == start_dt, False))
+            cur_start, cur_slot = change, _karan_slot_at(change)
+        t = nxt
+    if _is_vishti_slot(cur_slot):
+        periods.append((cur_start, end_dt, cur_start == start_dt, True))
+    return periods
+
+
+def _bhadra_info(sunrise, sunrise_tomorrow, language):
+    """Bhadra for the Panchang day (sunrise to next sunrise). Shape matches
+    what the website's /bhadra page already reads (is_bhadra, bhadra_start,
+    bhadra_end, description, description_hi), plus every period."""
+    periods = _bhadra_periods(sunrise, sunrise_tomorrow)
+    fmt = "%Y-%m-%d %H:%M"
+    is_bhadra = bool(periods)
+    desc_en, desc_hi = BHADRA_DESCRIPTION[is_bhadra]
+    info = {
+        "is_bhadra": is_bhadra,
+        "description": desc_en,
+        "description_hi": desc_hi,
+        "periods": [
+            {
+                "start": s.strftime(fmt),
+                "end": e.strftime(fmt),
+                "starts_before_sunrise": before,
+                "continues_after_next_sunrise": after,
+            }
+            for s, e, before, after in periods
+        ],
+    }
+    if is_bhadra:
+        info["bhadra_start"] = periods[0][0].strftime(fmt)
+        info["bhadra_end"] = periods[0][1].strftime(fmt)
+    return info
 
 def _tithi_start_end_ist(sunrise_dt):
     """
@@ -580,6 +701,8 @@ def calculate_panchang(date, lat, lon, language="en", ref_dt_ist=None):
     chaughadiya = _calculate_chaughadiya(date, sunrise, sunset, language)
 
     rahu_s, rahu_e = _rahu_kaal(date, sunrise, sunset)
+    gulika_s, gulika_e = _gulika_kaal(sunrise, sunset)
+    yama_s, yama_e = _yamaganda(sunrise, sunset)
     abhi_s, abhi_e = _abhijit(sunrise, sunset)
     brahma_s, brahma_e = _brahma_muhurta(sunrise)
     t_start, t_end, t_num_at_sunrise = _tithi_start_end_ist(sunrise)
@@ -600,6 +723,8 @@ def calculate_panchang(date, lat, lon, language="en", ref_dt_ist=None):
 
     transition_times, tithi_segments = _build_tithi_segments(sunrise, sunrise_tomorrow)
     transition_count = len(transition_times)
+
+    bhadra = _bhadra_info(sunrise, sunrise_tomorrow, language)
 
     is_kshaya = (transition_count >= 2)
     is_vriddhi = (transition_count == 0)
@@ -688,6 +813,16 @@ def calculate_panchang(date, lat, lon, language="en", ref_dt_ist=None):
             "start": abhi_s.strftime("%H:%M"),
             "end": abhi_e.strftime("%H:%M"),
         },
+        # Additive: website /gulika-kaal, /yamaganda and /bhadra already read these keys.
+        "gulika_kaal": {
+            "start": gulika_s.strftime("%H:%M"),
+            "end": gulika_e.strftime("%H:%M"),
+        },
+        "yamaganda": {
+            "start": yama_s.strftime("%H:%M"),
+            "end": yama_e.strftime("%H:%M"),
+        },
+        "bhadra": bhadra,
         "ayanamsa": "Lahiri",
 
         # ✅ New non-breaking field
