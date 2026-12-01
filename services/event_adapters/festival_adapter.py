@@ -31,7 +31,9 @@ def normalize_type(raw_type: str) -> str:
     ]:
         return "vrat"
 
-    elif t in ["amavasya", "purnima"]:
+    elif t in ["amavasya", "purnima", "kharmas"]:
+        # Kharmas begins/ends: a festival-type event, so the existing
+        # vrat/festival push path (notification_builder) sends it.
         return "festival"
 
     elif t in ["transit"]:
