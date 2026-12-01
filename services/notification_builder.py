@@ -140,11 +140,15 @@ def build_event_content(event):
     name_lower = (event_name or "").lower()
 
     link = None
+    screen = None
     detail = "Vrat vidhi, mahatva aur Paran time jaane"
     for key in LINK_MAP:
         if key in name_lower:
             link = LINK_MAP[key]
             detail = LINK_DETAIL.get(key, detail)
+            # The app opens its native page for this vrat (data.screen);
+            # older apps ignore the key and keep the generic event page.
+            screen = key
             break
 
     if link:
@@ -167,7 +171,8 @@ def build_event_content(event):
         "body": body,
         "data": {
             "type": "event",
-            "event_id": str(event_id)
+            "event_id": str(event_id),
+            **({"screen": screen} if screen else {}),
         }
     }
 

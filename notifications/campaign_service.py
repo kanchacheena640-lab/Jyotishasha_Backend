@@ -11,7 +11,10 @@ from modules.services.saved_audience_criteria import validate_criteria, Criteria
 from notifications.campaign_models import NotificationCampaign
 from notifications.saved_audience_recipient_resolver import resolve_saved_audience_recipients, RecipientResolutionError
 
-APP_TARGETS = ('ASK_NOW','KUNDALI','REPORTS','SUBSCRIPTION','PROFILE','DASHBOARD')
+APP_TARGETS = ('ASK_NOW','KUNDALI','REPORTS','SUBSCRIPTION','PROFILE','DASHBOARD',
+               # Native pages the app opens directly (app NotificationDispatcher
+               # _appDeepLinkRoutes); an older app falls back to Notification Detail.
+               'PANCHANG','MUHURAT','EKADASHI','PRADOSH','KHARMAS','FOCUSED_REPORTS')
 WEBSITE_HOSTS = {'jyotishasha.com','www.jyotishasha.com'}
 # Existing first-party Footer.tsx social link is the evidence for this exact URL.
 YOUTUBE_URL = 'https://www.youtube.com/@jyotishasha'

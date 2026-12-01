@@ -165,7 +165,8 @@ class N3ComposerTests(unittest.TestCase):
         none_resp = self.create(action={'type': 'NONE', 'target': None, 'parameters': {}})
         self.assertEqual(none_resp.status_code, 201)
         self._track(none_resp.get_json())
-        for target in ('ASK_NOW', 'KUNDALI', 'REPORTS', 'SUBSCRIPTION', 'PROFILE', 'DASHBOARD'):
+        for target in ('ASK_NOW', 'KUNDALI', 'REPORTS', 'SUBSCRIPTION', 'PROFILE', 'DASHBOARD',
+                       'PANCHANG', 'MUHURAT', 'EKADASHI', 'PRADOSH', 'KHARMAS', 'FOCUSED_REPORTS'):
             response = self.create(action={'type': 'APP_DEEP_LINK', 'target': target, 'parameters': {}})
             self.assertEqual(response.status_code, 201, target)
             self._track(response.get_json())
