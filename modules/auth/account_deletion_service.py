@@ -108,6 +108,7 @@ from modules.models_ai_reports import AIReport
 from modules.alerts.persistence_models import AlertMicroEvent
 from modules.models_daily_cache import DailyPersonalizedCache
 from modules.models_free_daily import FreeDailyQuestion
+from modules.models_asknow_request import AskNowRequest
 
 # See "GATE 1 FINDING" above -- the live, actually-imported module, not
 # modules/models_notification.py or the root-level models_notification_log.py
@@ -217,6 +218,7 @@ _PERSONAL_CHILD_LOOKUPS = [
     (NotificationLog, "user_id"),         # no FK; app_users.id by convention
     (DailyPersonalizedCache, "profile_id"),  # carries BOTH user_id (users.id) and profile_id (app_users.id) as separate columns -- profile_id is the one that matches app_users.id
     (FreeDailyQuestion, "user_id"),       # no FK; app_users.id by convention
+    (AskNowRequest, "user_id"),           # no FK; app_users.id by convention (stored Ask Now answers)
     # P0 -- Campaign C's own Bell presentation table. `user_id` here is
     # ALWAYS app_users.id (see campaign_bell_models.py/campaign_bell_
     # service.py's own docstrings: "this Bell table's own user_id column
