@@ -12,6 +12,7 @@ from models import AstroEvent
 LINK_MAP = {
     "ekadashi": "jyotishasha.com/ekadashi",
     "pradosh": "jyotishasha.com/panchang/pradosh",
+    "kharmas": "jyotishasha.com/panchang/kharmas",
     # future:
     # "amavasya": "jyotishasha.com/amavasya",
 }
@@ -19,6 +20,7 @@ LINK_MAP = {
 # Body line for linked vrats; anything not listed keeps the original Ekadashi wording.
 LINK_DETAIL = {
     "pradosh": "Pradosh Kaal aur Puja Muhurat jaane",
+    "kharmas": "Kharmas kab tak hai aur is dauran kaun se shubh kaam na karein, jaane",
 }
 
 _DAY_WORD = {

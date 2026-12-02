@@ -17,6 +17,8 @@ from services.events_engine import (
     find_next_shivratri,
 )
 
+from services.kharmas_engine import get_kharmas_intervals, KHARMAS_NAMES, IST
+
 # 🔹 Adapter (ONLY used in SAVE)
 from services.event_adapters.festival_adapter import normalize_event
 
@@ -84,6 +86,10 @@ def generate_events_for_date(date, lat, lon, language="en"):
                 "meta": ekadashi
             })
 
+    # Kharmas begins / ends within the same 3-day window as the other scans
+    # (today + next 2 days), on the IST civil date of the Sun's ingress.
+    events.extend(kharmas_boundary_events(date))
+
     # 🔥 PANCHANG ADD START (Tithi / Nakshatra / Panchak)
     try:
         panchang_data = calculate_panchang(date, lat, lon, language)
@@ -101,6 +107,41 @@ def generate_events_for_date(date, lat, lon, language="en"):
     # 🔥 PANCHANG ADD END
 
     return events
+
+
+def kharmas_boundary_events(date, days=3):
+    """Raw "Kharmas Begins" / "Kharmas Ends" events whose IST civil date
+    falls in [date, date + days). Never raises: a failure only skips them."""
+    out = []
+    try:
+        day = date.date() if hasattr(date, "date") and callable(date.date) else date
+        window_start = datetime(day.year, day.month, day.day, tzinfo=IST)
+        window_end = window_start + timedelta(days=days)
+        # Periods that begin or end inside the window both overlap it.
+        for p in get_kharmas_intervals(window_start - timedelta(days=1), window_end + timedelta(days=1)):
+            for edge, label_en, label_hi in (("start", "Kharmas Begins", "खरमास आरंभ"),
+                                             ("end", "Kharmas Ends", "खरमास समाप्त")):
+                moment = p[edge].astimezone(IST)
+                if not (window_start <= moment < window_end):
+                    continue
+                out.append({
+                    "name_en": label_en,
+                    "name_hi": label_hi,
+                    "type": "kharmas",
+                    "date": moment.date().isoformat(),
+                    "meta": {
+                        "kind": p["kind"],
+                        "period": KHARMAS_NAMES["en"][p["kind"]],
+                        "period_hi": KHARMAS_NAMES["hi"][p["kind"]],
+                        "edge": edge,
+                        "at": moment.isoformat(),
+                        "start": p["start"].astimezone(IST).isoformat(),
+                        "end": p["end"].astimezone(IST).isoformat(),
+                    },
+                })
+    except Exception as e:
+        print(f"❌ Kharmas event generation failed: {str(e)}")
+    return out
 
 
 # =====================================================
