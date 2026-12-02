@@ -123,6 +123,12 @@ from modules.activity_events.service import record_event
 
 # Services
 from modules.services.chat_engine import chat_engine
+from modules.services.asknow_request_service import (
+    claim_request,
+    complete_request,
+    normalize_request_id,
+    release_request,
+)
 from modules.services.asknow_intent_service import record_intent_history
 from modules.services.free_quota_service import (
     has_free_quota,
@@ -273,13 +279,56 @@ def _resolve_gated_user_id():
 # ----------------------------------------------------------
 # 1) FREE QUESTION — 1/day
 # ----------------------------------------------------------
+def _idempotent_answer(user_id: int, source: str, answer_fn):
+    """
+    Runs answer_fn(user_id) at most once per (user_id, request_id).
+
+    A request without a valid `request_id` (older app builds) runs exactly
+    as before. With one, a retry of an answered question replays the stored
+    200 response without charging again, and a retry while the first call
+    is still generating gets 409 in_progress. Any non-200 outcome releases
+    the claim so the same id may be tried again.
+    """
+    data = request.get_json(silent=True) or {}
+    request_id = normalize_request_id(data.get("request_id"))
+    if request_id is None:
+        return answer_fn(user_id)
+
+    state, payload = claim_request(user_id, request_id, source)
+    if state == "done":
+        body = dict(payload)
+        body["replayed"] = True
+        return jsonify(body), 200
+    if state == "pending":
+        return jsonify({
+            "success": False,
+            "error": "in_progress",
+            "message": "Your answer is still being prepared. Please wait a moment.",
+        }), 409
+
+    try:
+        result = answer_fn(user_id)
+    except Exception:
+        release_request(user_id, request_id)
+        raise
+    response, status = result if isinstance(result, tuple) else (result, 200)
+    if status == 200:
+        complete_request(user_id, request_id, response.get_json())
+    else:
+        release_request(user_id, request_id)
+    return response, status
+
+
 @routes_chat.route("/api/chat/free", methods=["POST"])
 @jwt_required(optional=True)
 def chat_free():
     user_id, error = _resolve_gated_user_id()
     if error:
         return error
+    return _idempotent_answer(user_id, "free", _answer_free)
 
+
+def _answer_free(user_id: int):
     data = request.get_json() or {}
     birth = data.get("birth", {})
     question = data.get("question", "").strip()
@@ -387,7 +436,10 @@ def chat_pack():
     user_id, error = _resolve_gated_user_id()
     if error:
         return error
+    return _idempotent_answer(user_id, "pack", _answer_pack)
 
+
+def _answer_pack(user_id: int):
     data = request.get_json() or {}
     birth = data.get("birth", {})
     question = data.get("question", "").strip()
@@ -570,7 +622,10 @@ def chat_status():
     return {
         "success": True,
         "free_available": (free_status["used_today"] == False),
-        "remaining_tokens": pack_status.get("remaining", 0)
+        "remaining_tokens": pack_status.get("remaining", 0),
+        # Tells the app it may safely retry a timed-out question with the
+        # same request_id (see _idempotent_answer). Older backends omit it.
+        "idempotent_requests": True,
     }, 200
 
 # ----------------------------------------------------------
