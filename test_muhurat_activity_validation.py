@@ -13,7 +13,7 @@ import services.muhurth_engine as engine
 from routes.routes_panchang import routes_panchang
 
 LKO = {"latitude": 26.8467, "longitude": 80.9462}
-ACTIVITIES = ("annaprashan", "bhoomi_pujan", "business", "childbirth", "engagement", "gold", "grah_pravesh", "marriage", "mundan", "naamkaran", "property", "travel", "vehicle")
+ACTIVITIES = ("agreement_signing", "annaprashan", "bhoomi_pujan", "business", "childbirth", "engagement", "gold", "grah_pravesh", "karnavedha", "marriage", "mundan", "naamkaran", "property", "travel", "upanayan", "vehicle")
 
 
 class ActivityNormalizationTests(unittest.TestCase):
