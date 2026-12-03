@@ -1,7 +1,7 @@
 """Muhurat activity / request validation (routes/routes_panchang.py, services/muhurth_engine.py).
 
 Unknown or unsafe activities and malformed fields are rejected with HTTP 400
-before any calculation; the eight supported activities behave as before.
+before any calculation; the supported activities behave as before.
 No database or network.
 """
 import os
@@ -13,7 +13,7 @@ import services.muhurth_engine as engine
 from routes.routes_panchang import routes_panchang
 
 LKO = {"latitude": 26.8467, "longitude": 80.9462}
-ACTIVITIES = ("childbirth", "gold", "grah_pravesh", "marriage", "naamkaran", "property", "travel", "vehicle")
+ACTIVITIES = ("annaprashan", "bhoomi_pujan", "business", "childbirth", "engagement", "gold", "grah_pravesh", "marriage", "mundan", "naamkaran", "property", "travel", "vehicle")
 
 
 class ActivityNormalizationTests(unittest.TestCase):
