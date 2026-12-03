@@ -4,8 +4,9 @@ Product rule: Kharmas never restricts anything. The Muhurat engine selects,
 scores, ranks and explains dates exactly as before; this module only attaches
 additional metadata to the items that engine already returned:
 
-  * marriage, grah_pravesh -> level "badge"  (badge label "Kharmas" / "खरमास")
-  * naamkaran              -> level "info"   (informational advisory, no badge)
+  * marriage, grah_pravesh, engagement, mundan, bhoomi_pujan, upanayan
+                           -> level "badge"  (badge label "Kharmas" / "खरमास")
+  * naamkaran, annaprashan, karnavedha -> level "info"   (informational advisory, no badge)
   * every other activity   -> untouched (no new keys at all)
 
 It never changes dates, order, scores, reasons or any other existing field, and
@@ -43,6 +44,12 @@ POLICY = {
     "marriage": "badge",
     "grah_pravesh": "badge",
     "naamkaran": "info",
+    "engagement": "badge",
+    "mundan": "badge",
+    "bhoomi_pujan": "badge",
+    "annaprashan": "info",
+    "upanayan": "badge",
+    "karnavedha": "info",
 }
 BADGE_LABEL = {"en": "Kharmas", "hi": "खरमास"}
 BASIS_SUNRISE = "sunrise_to_sunrise"
@@ -58,6 +65,16 @@ ACTIVITY_SENTENCE = {
         "grah_pravesh": "Observance of Kharmas for Griha Pravesh (housewarming) varies by tradition and family. "
                         "Please follow your family tradition or consult your priest.",
         "naamkaran": "For information only: practice regarding Naamkaran during Kharmas varies by tradition and family.",
+        "engagement": "Observance of Kharmas for engagement (Sagai) varies by tradition and family. "
+                      "Please follow your family tradition or consult your priest.",
+        "mundan": "Observance of Kharmas for Mundan varies by tradition and family. "
+                  "Please follow your family tradition or consult your priest.",
+        "bhoomi_pujan": "Observance of Kharmas for Bhoomi Pujan varies by tradition and family. "
+                        "Please follow your family tradition or consult your priest.",
+        "annaprashan": "For information only: practice regarding Annaprashan during Kharmas varies by tradition and family.",
+        "upanayan": "Observance of Kharmas for Upanayan (Janeu) varies by tradition and family. "
+                    "Please follow your family tradition or consult your priest.",
+        "karnavedha": "For information only: practice regarding Karnavedha during Kharmas varies by tradition and family.",
     },
     "hi": {
         "marriage": "विवाह के लिए खरमास का पालन परंपरा और परिवार के अनुसार अलग-अलग होता है। "
@@ -65,6 +82,16 @@ ACTIVITY_SENTENCE = {
         "grah_pravesh": "गृह प्रवेश के लिए खरमास का पालन परंपरा और परिवार के अनुसार अलग-अलग होता है। "
                         "कृपया अपनी पारिवारिक परंपरा का पालन करें या अपने पुरोहित से परामर्श लें।",
         "naamkaran": "केवल जानकारी हेतु: खरमास में नामकरण से जुड़ी प्रथा परंपरा और परिवार के अनुसार अलग-अलग होती है।",
+        "engagement": "सगाई के लिए खरमास का पालन परंपरा और परिवार के अनुसार अलग-अलग होता है। "
+                      "कृपया अपनी पारिवारिक परंपरा का पालन करें या अपने पुरोहित से परामर्श लें।",
+        "mundan": "मुंडन के लिए खरमास का पालन परंपरा और परिवार के अनुसार अलग-अलग होता है। "
+                  "कृपया अपनी पारिवारिक परंपरा का पालन करें या अपने पुरोहित से परामर्श लें।",
+        "bhoomi_pujan": "भूमि पूजन के लिए खरमास का पालन परंपरा और परिवार के अनुसार अलग-अलग होता है। "
+                        "कृपया अपनी पारिवारिक परंपरा का पालन करें या अपने पुरोहित से परामर्श लें।",
+        "annaprashan": "केवल जानकारी हेतु: खरमास में अन्नप्राशन से जुड़ी प्रथा परंपरा और परिवार के अनुसार अलग-अलग होती है।",
+        "upanayan": "उपनयन (जनेऊ) के लिए खरमास का पालन परंपरा और परिवार के अनुसार अलग-अलग होता है। "
+                    "कृपया अपनी पारिवारिक परंपरा का पालन करें या अपने पुरोहित से परामर्श लें।",
+        "karnavedha": "केवल जानकारी हेतु: खरमास में कर्णवेध से जुड़ी प्रथा परंपरा और परिवार के अनुसार अलग-अलग होती है।",
     },
 }
 
