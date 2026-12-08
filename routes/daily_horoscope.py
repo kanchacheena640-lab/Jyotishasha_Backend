@@ -49,21 +49,16 @@ def get_cached_rotation():
 # Full Horoscope API
 # ---------------------------
 
-@daily_bp.route("/api/daily-horoscope", methods=["GET"])
-def get_daily_horoscope():
-    sign = request.args.get("sign", "").lower()
-    lang = request.args.get("lang", "en").lower()
-
-    if sign not in ZODIACS:
-        return jsonify({"error": "Invalid zodiac sign"}), 400
-
-    # 🔁 Cached rotation
+def build_daily_horoscope(sign, lang):
+    """The /api/daily-horoscope payload for one sign, or None if missing.
+    Shared with the share-card images (routes/share_cards.py) so a card always
+    shows exactly what the page and the app show for the day."""
     data_en, data_hi = get_cached_rotation()
     data = data_hi if lang == "hi" else data_en
 
     result = data.get(sign)
     if not result:
-        return jsonify({"error": "Horoscope not found"}), 404
+        return None
 
     now = datetime.now(pytz.timezone("Asia/Kolkata"))  # IST, same as the rotation and summary
 
@@ -91,6 +86,21 @@ def get_daily_horoscope():
                 .replace("{SIGN}", sign_name)
                 .replace("{DATE}", today_date)
             )
+
+    return response
+
+
+@daily_bp.route("/api/daily-horoscope", methods=["GET"])
+def get_daily_horoscope():
+    sign = request.args.get("sign", "").lower()
+    lang = request.args.get("lang", "en").lower()
+
+    if sign not in ZODIACS:
+        return jsonify({"error": "Invalid zodiac sign"}), 400
+
+    response = build_daily_horoscope(sign, lang)
+    if response is None:
+        return jsonify({"error": "Horoscope not found"}), 404
 
     return jsonify(response), 200
 
