@@ -294,6 +294,13 @@ def _generate_and_send_report_core(order_id):
             # reached only for a genuine focused product. Covers all 63
             # current and any future focused product without enumerating
             # them here.
+            # Rs51 Personal Numerology Report (DOB-only). The router re-checks the
+            # registry generator and fails closed on a mismatch.
+            if product == "numerology_report":
+                from modules.numerology_report.generator import route_numerology_report_generation
+                route_numerology_report_generation(order_id)
+                return
+
             if product in FOCUSED_QUESTION_KEYS:
                 from modules.focused_reports.paid_report_router import route_focused_report_generation
                 route_focused_report_generation(order_id)
