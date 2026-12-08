@@ -1,0 +1,162 @@
+"""numerology_v1: paid Order -> AI narrative -> PDF -> email.
+
+Mirrors modules/focused_reports/paid_report_router.py's lifecycle:
+Processing -> generate -> PDF -> Ready -> deliver_generated_report() -> Failed on error.
+"""
+from __future__ import annotations
+
+import os
+import re
+from datetime import datetime
+
+from extensions import db
+from models import Order
+from email_utils import send_email
+from modules.ai_report_engine.openai_executor import OpenAIExecutor
+from modules.payments.report_delivery_service import deliver_generated_report
+from modules.payments.report_i18n_labels import get_label
+from modules.payments.report_product_registry import ReportProduct
+from app_config import JYOTISHASHA_PLAY_STORE_URL, JYOTISHASHA_APP_STORE_URL
+
+from .numbers import calculate_numbers
+from .prompt import build_prompt, section_headings
+
+NUMEROLOGY_GENERATOR = "numerology_v1"
+NUMEROLOGY_SLUG = "numerology_report"
+
+TITLE = {"en": "Personal Numerology Report", "hi": "व्यक्तिगत अंक ज्योतिष रिपोर्ट"}
+SUBTITLE = {"en": "Mulank, Bhagyank and Personal Year {year} read together",
+            "hi": "मूलांक, भाग्यांक और {year} का व्यक्तिगत वर्ष अंक, एक साथ"}
+CARD_LABELS = {
+    "en": ("Mulank", "Bhagyank", "Personal Year {year}"),
+    "hi": ("मूलांक", "भाग्यांक", "{year} का व्यक्तिगत वर्ष अंक"),
+}
+CARD_DETAILS = {
+    "en": ("From your birth day: your everyday nature", "From your full date of birth: your life direction",
+           "From your birth day, month and {year}: the year's theme"),
+    "hi": ("जन्म के दिन से: रोज़मर्रा का स्वभाव", "पूरी जन्म तारीख से: जीवन की दिशा",
+           "जन्म के दिन, महीने और {year} से: साल की थीम"),
+}
+DISCLAIMER = {
+    "en": ("Numerology is a framework for self-reflection. This report does not guarantee or predict any specific "
+           "outcome in career, money, health or relationships. Important decisions should be based on your real "
+           "circumstances and, where needed, professional advice."),
+    "hi": ("अंक ज्योतिष आत्म-चिंतन का एक नज़रिया है। यह रिपोर्ट करियर, पैसे, स्वास्थ्य या रिश्तों में किसी निश्चित "
+           "परिणाम की भविष्यवाणी या गारंटी नहीं देती। महत्वपूर्ण फ़ैसले अपनी वास्तविक परिस्थितियों और ज़रूरत हो तो "
+           "पेशेवर सलाह के आधार पर लें।"),
+}
+_BANNED = re.compile(r"\bguarantee|100\s*%|will definitely|\bAI\b|ChatGPT|OpenAI|गारंटी|निश्चित रूप से होगा", re.I)
+
+
+class NumerologyReportError(Exception):
+    pass
+
+
+def validate_narrative(text: str, language: str, year: int) -> str:
+    """Return the text from the first heading on, or raise if it misses the contract."""
+    if not isinstance(text, str):
+        raise NumerologyReportError("Narrative is not text.")
+    start = text.find("## 1.")
+    if start < 0:
+        raise NumerologyReportError("Narrative is missing the first section heading.")
+    body = text[start:].strip()
+    for i, heading in enumerate(section_headings(language, year), 1):
+        if f"## {i}." not in body:
+            raise NumerologyReportError(f"Narrative is missing section {i} ({heading}).")
+    words = len(body.split())
+    if words < 700:
+        raise NumerologyReportError(f"Narrative too short ({words} words).")
+    if _BANNED.search(body):
+        raise NumerologyReportError("Narrative contains guarantee/AI wording.")
+    return body
+
+
+def generate_narrative(name: str, numbers: dict, language: str, executor=None, attempts: int = 2) -> str:
+    executor = executor or OpenAIExecutor()
+    prompt = build_prompt(name, numbers, language)
+    last_error = None
+    for _ in range(attempts):
+        text, _raw = executor.run(prompt)
+        try:
+            return validate_narrative(text, language, numbers["target_year"])
+        except NumerologyReportError as exc:
+            last_error = exc
+    raise last_error
+
+
+def pdf_arguments(name: str, dob: str, numbers: dict, narrative: str, language: str) -> dict:
+    lang = "hi" if language == "hi" else "en"
+    year = numbers["target_year"]
+    values = (numbers["mulank"], numbers["bhagyank"], numbers["personal_year"])
+    cards = [
+        {"label": label.format(year=year), "value": str(value), "detail": detail.format(year=year)}
+        for label, value, detail in zip(CARD_LABELS[lang], values, CARD_DETAILS[lang])
+    ]
+    return dict(
+        user_info={"name": name, "dob": dob}, summary_blocks={}, gpt_response=narrative,
+        kundali_drawing=None, used_placeholders=[], product=TITLE[lang],
+        report_subtitle=SUBTITLE[lang].format(year=year), language=lang, narrative_style="plain",
+        result_cards=cards, disclaimer=DISCLAIMER[lang],
+        app_download={
+            "heading": get_label("app_download_heading", lang),
+            "benefit_text": get_label("app_download_body", lang),
+            "play_store_url": JYOTISHASHA_PLAY_STORE_URL,
+            "app_store_url": JYOTISHASHA_APP_STORE_URL,
+        },
+    )
+
+
+def render_numerology_pdf(name, dob, numbers, narrative, language, output_path) -> str:
+    from pdf_generator_weasy import generate_pdf_report_weasy
+    from modules.focused_reports.pdf_adapter import validate_focused_pdf
+    import tempfile
+    from pathlib import Path
+
+    destination = Path(output_path).resolve()
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    descriptor, temporary = tempfile.mkstemp(prefix=".numerology_", suffix=".pdf", dir=destination.parent)
+    os.close(descriptor)
+    try:
+        generate_pdf_report_weasy(output_path=temporary, **pdf_arguments(name, dob, numbers, narrative, language))
+        validate_focused_pdf(temporary)
+        os.replace(temporary, destination)
+    finally:
+        if os.path.exists(temporary):
+            os.remove(temporary)
+    return str(destination)
+
+
+def route_numerology_report_generation(order_id: int, executor=None, reports_dir: str | None = None) -> None:
+    order = Order.query.get(order_id)
+    if order is None:
+        raise NumerologyReportError(f"Order {order_id} not found.")
+    product = ReportProduct.query.get(order.product)
+    if product is None or product.generator != NUMEROLOGY_GENERATOR:
+        raise NumerologyReportError(
+            f"Order {order_id}: product {order.product!r} is not a {NUMEROLOGY_GENERATOR} product; failing closed.")
+
+    order.report_stage = "Processing"
+    order.processing_started_at = datetime.utcnow()
+    db.session.commit()
+
+    try:
+        language = "hi" if (order.language or "en") == "hi" else "en"
+        numbers = calculate_numbers(order.dob)
+        narrative = generate_narrative(order.name, numbers, language, executor=executor)
+        safe_name = re.sub(r"[^A-Za-z0-9]+", "_", order.name or "customer").strip("_") or "customer"
+        base = reports_dir or "/home/Jyotishasha/reports"
+        path = render_numerology_pdf(order.name, order.dob, numbers, narrative, language,
+                                     os.path.join(base, f"numerology_{safe_name}_{order_id}.pdf"))
+        order.pdf_url = path
+        order.report_stage = "Ready"
+        db.session.commit()
+        try:
+            deliver_generated_report(order_id, path, send_email_fn=send_email)
+        except Exception as email_exc:
+            print("[NUMEROLOGY REPORT EMAIL ERROR]", email_exc)
+    except Exception:
+        failed = Order.query.get(order_id)
+        if failed is not None and failed.report_stage != "Ready":
+            failed.report_stage = "Failed"
+            db.session.commit()
+        raise

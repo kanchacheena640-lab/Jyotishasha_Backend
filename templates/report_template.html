@@ -534,7 +534,7 @@
   <div class="snapshot-kundali">
     {% if kundali_img_src %}<img class="kundali-img" src="{{ kundali_img_src }}">{% endif %}
     <div class="snapshot-client-line">
-      {{ user_info.name }} | DOB: {{ user_info.dob }} | TOB: {{ user_info.tob }} | POB: {{ user_info.pob }}
+      {{ user_info.name }} | DOB: {{ user_info.dob }}{% if user_info.tob %} | TOB: {{ user_info.tob }}{% endif %}{% if user_info.pob %} | POB: {{ user_info.pob }}{% endif %}
     </div>
     {% if kundali_img_src %}
       <div class="snapshot-legend">{{ labels.chart_legend | safe }}</div>
