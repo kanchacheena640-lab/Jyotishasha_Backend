@@ -144,3 +144,57 @@ def update_order(order_id):
     db.session.commit()
 
     return jsonify({"message": f"Order {order_id} updated successfully"}), 200
+
+
+# ------------------- ADMIN FREE TEST REPORT ------------------- #
+# Lets the owner check a paid report end to end (generation -> PDF -> email)
+# without paying for it. Admin-gated exactly like the routes above. It
+# goes through the same validation and the same create-and-dispatch path a
+# verified payment uses, but records the Order at amount_paise=0, so it never
+# counts as revenue. No payment, no purchase-measurement event.
+@admin_orders_bp.route('/admin/api/test-report', methods=['POST'])
+@admin_or_bridge_required
+def create_admin_test_report():
+    from flask import request
+    from modules.payments.report_product_registry import ReportProduct
+    from modules.payments.order_service import (
+        OrderService, OrderValidationError, ReportDispatchError, validate_report_order_fields,
+    )
+
+    data = request.get_json(silent=True) or {}
+    slug = str(data.get("report_slug") or data.get("product") or "").strip().lower()
+    payload = {
+        "name": data.get("name"),
+        "email": data.get("email"),
+        "phone": data.get("phone"),
+        "product": slug,
+        "report_slug": slug,
+        "dob": data.get("dob"),
+        "tob": data.get("tob"),
+        "pob": data.get("pob"),
+        "latitude": data.get("latitude"),
+        "longitude": data.get("longitude"),
+        "language": data.get("language") or "en",
+    }
+    if data.get("partner") is not None:
+        payload["partner"] = data.get("partner")
+
+    product = ReportProduct.query.get(slug) if slug else None
+    if product is None or not product.active:
+        return jsonify({"error": "unknown_product", "message": f"No active report product {slug!r}."}), 400
+    try:
+        validate_report_order_fields(product, payload)
+        created = OrderService().create_paid_report_order(payload, amount_paise=0)
+    except OrderValidationError as exc:
+        return jsonify({"error": "invalid_order", "message": str(exc)}), 400
+    except ReportDispatchError as exc:
+        return jsonify({"error": "dispatch_failed", "order_id": exc.order_id}), 500
+    except ValueError as exc:
+        return jsonify({"error": "invalid_order", "message": str(exc)}), 400
+
+    print(f"[ADMIN TEST REPORT] order {created.order_id} product={slug} amount_paise=0")
+    return jsonify({
+        "message": f"Test report started for order {created.order_id}. PDF will be emailed to {payload['email']}.",
+        "order_id": created.order_id,
+        "task_id": created.task_id,
+    }), 200
