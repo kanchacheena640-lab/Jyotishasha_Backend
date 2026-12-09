@@ -227,5 +227,5 @@ def test_sanskar_table_has_muhurat_app_and_consult_links():
         urls = [l["url"] for line in cta["lines"] for l in line["links"]]
         assert site in urls
         assert any(u.startswith("https://play.google.com/store/apps/details?id=com.jyotishasha.app") for u in urls)
-        assert any(u.startswith("https://wa.me/919118877495") for u in urls)
+        assert site.replace("/panchang/muhurat", "/consultation") in urls
         assert "2100" in cta["lines"][1]["text"]
