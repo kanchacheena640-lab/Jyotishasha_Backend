@@ -144,6 +144,9 @@ NUMEROLOGY_REQUIRED_FIELDS = ("name", "email", "phone", "dob")
 FOCUSED_DUAL_GENERATOR = "focused_dual_v1"
 # standard_v1 product whose generator needs a valid birth time and place.
 PERSONALIZED_HOROSCOPE_2027_SLUG = "personalized_horoscope_2027"
+# Baby Janam Kundali (standard_v1 with its own evidence): birth time/place required, age 0-5 years.
+BABY_JANAM_KUNDALI_SLUG = "baby_janam_kundali_report"
+BABY_MAX_AGE_DAYS = 5 * 366
 LOVE_PREMIUM_PRIMARY_REQUIRED_FIELDS = (
     "name", "email", "dob", "tob", "pob", "latitude", "longitude",
 )
@@ -303,6 +306,16 @@ def validate_report_order_fields(product: ReportProduct, payload: Dict[str, Any]
         if missing:
             raise OrderValidationError(f"Missing required field(s): {', '.join(missing)}")
         _validate_dob(payload.get("dob"), "dob")
+        if getattr(product, "report_slug", None) == BABY_JANAM_KUNDALI_SLUG:
+            # Nakshatra pada, Gand Mool and sanskar dates need the exact birth
+            # moment and place; the report is for children up to 5 years.
+            _validate_tob(payload.get("tob"), "tob")
+            _validate_birth_coordinates(payload)
+            age_days = (date.today() - date.fromisoformat(payload["dob"])).days
+            if age_days < 0:
+                raise OrderValidationError("dob cannot be in the future.")
+            if age_days > BABY_MAX_AGE_DAYS:
+                raise OrderValidationError("This report is for children up to 5 years old.")
         if getattr(product, "report_slug", None) == PERSONALIZED_HOROSCOPE_2027_SLUG:
             # Lagna and Moon sign depend on the exact birth time and place:
             # reject an unusable one before payment, not after.

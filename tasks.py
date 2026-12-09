@@ -110,6 +110,20 @@ from modules.payments.horoscope_2027_narrative import (
     generate_horoscope_2027_sections,
 )
 
+# Baby Janam Kundali (Rs499) -- same pattern: deterministic evidence (nakshatra,
+# naamakshar, birth panchang, Gand Mool, dasha ages, personal sanskar muhurat
+# dates), one validated AI call, backend-built PDF cards/tables/notices.
+from modules.payments.baby_kundali_evidence import (
+    PRODUCT_SLUG as BABY_KUNDALI_SLUG,
+    build_baby_kundali_evidence,
+)
+from modules.payments.baby_kundali_narrative import (
+    build_baby_kundali_prompt,
+    disclaimer as baby_kundali_disclaimer,
+    generate_baby_kundali_narrative,
+    pdf_components as baby_kundali_pdf_components,
+)
+
 # Phase 4C -- the existing, unmodified Phase-2 ledger write path. This
 # import introduces no circular dependency: modules.activity_events.*
 # imports nothing from tasks.py.
@@ -378,6 +392,14 @@ def _generate_and_send_report_core(order_id):
                 h27_prompts = build_horoscope_2027_prompts(h27_evidence, h27_language)
                 prompt_final = "\n\n===== PART B =====\n\n".join(h27_prompts)
                 used_placeholders = ["birth_chart_summary"]
+            elif product_slug == BABY_KUNDALI_SLUG:
+                # Evidence failure (age, nakshatra, dasha) raises before any AI call -> "Failed".
+                baby_language = "hi" if language == "hi" else "en"
+                baby_evidence = build_baby_kundali_evidence(
+                    kundali, order["dob"], float(order.get("latitude")), float(order.get("longitude")),
+                )
+                prompt_final = build_baby_kundali_prompt(baby_evidence, baby_language)
+                used_placeholders = ["birth_chart_summary"]
             else:
                 template_path = f"prompts/{product_slug}_{language}.txt"
                 try:
@@ -407,6 +429,11 @@ def _generate_and_send_report_core(order_id):
                 # their aggregate for the existing observability event.
                 h27_sections, completion = generate_horoscope_2027_sections(
                     h27_prompts, h27_evidence, h27_language, generate_report_completion,
+                )
+            elif product_slug == BABY_KUNDALI_SLUG:
+                # Validated (all 9 headings, length, wording); one retry, then "Failed".
+                baby_narrative, completion = generate_baby_kundali_narrative(
+                    prompt_final, baby_language, generate_report_completion,
                 )
             else:
                 completion = generate_report_completion(prompt_final)
@@ -441,6 +468,9 @@ def _generate_and_send_report_core(order_id):
                 answer_hero = h27_report["answer_hero"]
                 gpt_content = h27_report["narrative"]
                 action_list_component = h27_report["action_list"]
+                structured_metadata_valid = True
+            elif product_slug == BABY_KUNDALI_SLUG:
+                gpt_content = baby_narrative
                 structured_metadata_valid = True
             elif product_intel.q3_enabled:
                 # Q3 Batch 0 correction #1 (LOCKED): missing/malformed
@@ -588,6 +618,8 @@ def _generate_and_send_report_core(order_id):
                 disclaimer_text = spouse_disclaimer(spouse_language)
             elif product_slug == HOROSCOPE_2027_SLUG:
                 disclaimer_text = h27_report["disclaimer"]
+            elif product_slug == BABY_KUNDALI_SLUG:
+                disclaimer_text = baby_kundali_disclaimer(baby_language)
 
             # Q3 Batch 1 (visual QA correction) -- Q2.1's own LOCKED
             # closing CTA. Every paid report (not just the 4 Q3-enabled
@@ -696,6 +728,8 @@ def _generate_and_send_report_core(order_id):
                 # Personalized Horoscope 2027 only: subtitle, deterministic
                 # tables and Saturn-cycle notices (existing PDF components).
                 **(h27_report["pdf_kwargs"] if product_slug == HOROSCOPE_2027_SLUG else {}),
+                # Baby Janam Kundali only: cards, panchang/dasha/sanskar tables, Gand Mool + dosh notices.
+                **(baby_kundali_pdf_components(baby_evidence, baby_language) if product_slug == BABY_KUNDALI_SLUG else {}),
             )
 
             # Step 7: Save + Email
