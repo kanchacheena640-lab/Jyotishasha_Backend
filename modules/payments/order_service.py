@@ -141,6 +141,9 @@ FOCUSED_GENERATOR = "focused_v1"
 # Rs51 Personal Numerology Report: DOB-only, no birth time/place.
 NUMEROLOGY_GENERATOR = "numerology_v1"
 NUMEROLOGY_REQUIRED_FIELDS = ("name", "email", "phone", "dob")
+# Paid astrologer consultation booking (modules/consultation/booking.py).
+CONSULTATION_GENERATOR = "consultation_v1"
+CONSULTATION_REQUIRED_FIELDS = ("name", "email", "phone", "dob")
 FOCUSED_DUAL_GENERATOR = "focused_dual_v1"
 # standard_v1 product whose generator needs a valid birth time and place.
 PERSONALIZED_HOROSCOPE_2027_SLUG = "personalized_horoscope_2027"
@@ -274,6 +277,26 @@ def validate_report_order_fields(product: ReportProduct, payload: Dict[str, Any]
         # DOB-only partner analysis is a separate, unpaid/internal capability
         # (modules/love/love_data_collector.py) and is not affected.
         _validate_birth_coordinates(partner_payload, "partner.")
+    elif product.generator == CONSULTATION_GENERATOR:
+        missing = _missing_fields(payload, CONSULTATION_REQUIRED_FIELDS)
+        if missing:
+            raise OrderValidationError(f"Missing required field(s): {', '.join(missing)}")
+        _validate_dob(payload.get("dob"), "dob")
+        if date.fromisoformat(payload["dob"]) > date.today():
+            raise OrderValidationError("dob cannot be in the future.")
+        if _has_value(payload.get("tob")):
+            _validate_tob(payload.get("tob"), "tob")
+        if payload.get("language", "en") not in ("en", "hi"):
+            raise OrderValidationError("language must be 'en' or 'hi'.")
+        for field, limit in _ORDER_TEXT_LIMITS.items():
+            value = payload.get(field)
+            if isinstance(value, str) and len(value) > limit:
+                raise OrderValidationError(f"{field} must be at most {limit} characters.")
+        from modules.consultation.booking import validate_booking
+        try:
+            partner_payload = validate_booking(product.report_slug, payload)
+        except ValueError as exc:
+            raise OrderValidationError(str(exc)) from exc
     elif product.generator == NUMEROLOGY_GENERATOR:
         missing = _missing_fields(payload, NUMEROLOGY_REQUIRED_FIELDS)
         if missing:

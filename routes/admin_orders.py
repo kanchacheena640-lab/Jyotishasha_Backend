@@ -24,6 +24,7 @@ from modules.payments.reconciliation_service import ReconciliationService
 # app/api/admin/orders/[id]/route.ts, app/api/admin/orders/[id]/resend/
 # route.ts) -- no business-logic change.
 from routes.routes_app_version import admin_or_bridge_required
+from modules.consultation.booking import booking_summary
 
 
 admin_orders_bp = Blueprint('admin_orders', __name__)
@@ -59,6 +60,8 @@ def get_all_orders():
             "latitude": o.latitude,
             "longitude": o.longitude,
             "email_status": o.email_status,
+            # Astrologer consultation: astrologer, preferred date/slot, question (None otherwise).
+            "consultation": booking_summary(o),
         })
 
     return jsonify(data), 200

@@ -113,6 +113,60 @@ def _html_body(body):
     )
 
 
+def _build_message(to_email, subject, body):
+    """multipart/alternative(plain, html) with the configured From/Reply-To.
+    (An unset SENDER_EMAIL leaves From empty, as before; the SMTP server
+    then rejects the send and the caller records FAILED.)"""
+    settings = smtp_settings()
+    sender_email = settings["sender_email"]
+    sender_domain = sender_email.rpartition("@")[2] or None
+    msg = EmailMessage()
+    if sender_email:
+        msg["From"] = formataddr((settings["sender_name"], sender_email))
+    msg["To"] = to_email
+    msg["Subject"] = subject
+    msg["Date"] = formatdate(usegmt=True)
+    msg["Message-ID"] = make_msgid(domain=sender_domain)
+    if settings["reply_to"]:
+        msg["Reply-To"] = settings["reply_to"]
+    html_body = _html_body(body)
+    msg.set_content(body, cte=_text_cte(body))
+    msg.add_alternative(html_body, subtype="html", cte=_text_cte(html_body))
+    return msg
+
+
+def _smtp_send(msg):
+    """Send -- any exception from connect/starttls/login/send propagates
+    to the caller unchanged. After the message is accepted, a failure to
+    close the session politely is ignored so it cannot mark a delivered
+    email FAILED (which would invite a duplicate resend). Returns settings."""
+    settings = smtp_settings()
+    server = smtplib.SMTP(settings["host"], settings["port"], timeout=SMTP_TIMEOUT_SECONDS)
+    try:
+        server.starttls(context=_tls_context())
+        server.login(settings["user"], settings["password"])
+        server.send_message(msg)
+    except Exception:
+        try:
+            server.close()
+        except Exception:
+            pass
+        raise
+    try:
+        server.quit()
+    except Exception:
+        pass
+    return settings
+
+
+def send_text_email(to_email, subject, body):
+    """Plain + HTML email with NO attachment (consultation booking
+    confirmations and admin notices). Raises on any SMTP failure, like
+    send_email()."""
+    _smtp_send(_build_message(to_email, subject, body))
+    print(f"Email sent successfully to {to_email} (no attachment)")
+
+
 # -------------------
 # Email Sender
 # -------------------
@@ -150,52 +204,14 @@ def send_email(to_email, subject, body, pdf_path, attachment_filename=None):
     if not pdf_bytes.startswith(b"%PDF-"):
         raise ValueError(f"Report artifact is not a valid PDF: {pdf_path!r}")
 
-    settings = smtp_settings()
-    sender_email = settings["sender_email"]
-    sender_domain = sender_email.rpartition("@")[2] or None
-
-    # Create Email: multipart/mixed = [multipart/alternative(plain, html), pdf]
-    # (An unset SENDER_EMAIL leaves From empty, as before; the SMTP server
-    # then rejects the send and the caller records FAILED.)
-    msg = EmailMessage()
-    if sender_email:
-        msg["From"] = formataddr((settings["sender_name"], sender_email))
-    msg["To"] = to_email
-    msg["Subject"] = subject
-    msg["Date"] = formatdate(usegmt=True)
-    msg["Message-ID"] = make_msgid(domain=sender_domain)
-    if settings["reply_to"]:
-        msg["Reply-To"] = settings["reply_to"]
-
-    html_body = _html_body(body)
-    msg.set_content(body, cte=_text_cte(body))
-    msg.add_alternative(html_body, subtype="html", cte=_text_cte(html_body))
+    msg = _build_message(to_email, subject, body)
 
     # Attach the already-validated bytes. There is no attachment-free path.
     msg.add_attachment(
         pdf_bytes, maintype="application", subtype="pdf",
         filename=attachment_filename or DEFAULT_ATTACHMENT_FILENAME,
     )
-
-    # Send Email -- any exception from connect/starttls/login/send propagates
-    # to the caller unchanged. After the message is accepted, a failure to
-    # close the session politely is ignored so it cannot mark a delivered
-    # email FAILED (which would invite a duplicate resend).
-    server = smtplib.SMTP(settings["host"], settings["port"], timeout=SMTP_TIMEOUT_SECONDS)
-    try:
-        server.starttls(context=_tls_context())
-        server.login(settings["user"], settings["password"])
-        server.send_message(msg)
-    except Exception:
-        try:
-            server.close()
-        except Exception:
-            pass
-        raise
-    try:
-        server.quit()
-    except Exception:
-        pass
+    settings = _smtp_send(msg)
 
     print(f"Email sent successfully to {to_email} via {settings['transport']} with attachment {pdf_path}")
 

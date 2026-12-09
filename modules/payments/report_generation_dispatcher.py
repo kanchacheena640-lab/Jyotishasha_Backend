@@ -149,7 +149,7 @@ from modules.payments.report_product_registry import ReportProduct
 # function's own P0.3 addition), not here. This dispatcher's job stays
 # "validate the product is active and its generator is known," never
 # "pick a different Python callable."
-KNOWN_GENERATORS = frozenset({"standard_v1", "love_premium_v1", "focused_v1", "focused_dual_v1", "numerology_v1"})
+KNOWN_GENERATORS = frozenset({"standard_v1", "love_premium_v1", "focused_v1", "focused_dual_v1", "numerology_v1", "consultation_v1"})
 
 
 class ReportGenerationDispatchStatus:
