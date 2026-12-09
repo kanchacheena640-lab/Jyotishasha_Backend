@@ -334,6 +334,9 @@
       padding: 6px 8px;
       text-align: left;
     }
+    .data-table.grid-table { table-layout: fixed; width: 60%; margin: 0 auto; }
+    .data-table.grid-table td { text-align: center; font-size: 15pt; font-weight: bold; height: 34px; }
+    .table-note { text-align: center; font-size: 10pt; margin-top: 6px; }
     .data-table th { background: var(--accent-soft); color: var(--ink); font-weight: bold; }
     .data-table tr:nth-child(even) td { background: #fbfaf7; }
 
@@ -612,7 +615,7 @@
   {% for table in tables %}
     <div class="table-block">
       {% if table.heading %}<h3 class="sub-heading">{{ table.heading }}</h3>{% endif %}
-      <table class="data-table">
+      <table class="data-table{% if table.css_class %} {{ table.css_class }}{% endif %}">
         {% if table.headers %}
           <thead><tr>{% for h in table.headers %}<th>{{ h }}</th>{% endfor %}</tr></thead>
         {% endif %}
@@ -622,6 +625,7 @@
           {% endfor %}
         </tbody>
       </table>
+      {% if table.note %}<p class="table-note">{{ table.note }}</p>{% endif %}
     </div>
   {% endfor %}
 

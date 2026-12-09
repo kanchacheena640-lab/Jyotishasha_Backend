@@ -24,20 +24,21 @@ from unittest.mock import patch  # noqa: E402
 from modules.payments.order_service import OrderService, OrderValidationError  # noqa: E402
 from modules.payments.report_generation_dispatcher import KNOWN_GENERATORS  # noqa: E402
 from modules.payments.report_product_registry import ReportProduct  # noqa: E402
-from modules.numerology_report.numbers import calculate_numbers  # noqa: E402
+from modules.numerology_report.numbers import calculate_numbers, full_profile, lo_shu, name_number, personal_months  # noqa: E402
 from modules.numerology_report.prompt import build_prompt, section_headings  # noqa: E402
 from modules.numerology_report import generator as gen  # noqa: E402
 
 MARKER = "numerology-test-"
 
 
-def narrative(language, year=2027, words_per_section=150, bad=False):
+def narrative(language, year=2027, words_per_section=150, bad=False, focus="general"):
     filler = {"en": "You may notice this pattern in everyday work and family choices. ",
               "hi": "आप इस पैटर्न को रोज़ के काम और परिवार के फ़ैसलों में देख सकते हैं। "}[language]
     parts = []
-    for i, h in enumerate(section_headings(language, year), 1):
+    for i, h in enumerate(section_headings(language, year, focus), 1):
         parts.append(f"## {i}. {h}\n\n" + filler * (words_per_section // 12))
     text = "\n\n".join(parts)
+    text += {"en": " March and October stand out.", "hi": " मार्च और अक्टूबर ख़ास रहेंगे।"}[language]
     return text + (" This is guaranteed." if bad else "")
 
 
@@ -66,8 +67,27 @@ class NumbersAndPrompt(unittest.TestCase):
         self.assertEqual(calculate_numbers("2000-02-29")["mulank"], 2)
         self.assertEqual(calculate_numbers("1988-08-09")["bhagyank"], 7)  # 1+9+8+8+0+8+0+9=43 -> 7
 
+    def test_lo_shu_name_and_months(self):
+        g = lo_shu("2000-02-22", 4, 8)
+        self.assertEqual(g["counts"][2], 4)
+        self.assertEqual(g["repeated"], [2])
+        self.assertIn(5, g["missing"])
+        self.assertNotIn(8, g["missing"])
+        self.assertNotIn(4, g["missing"])
+        self.assertIsNone(name_number("आशा"))
+        nn = name_number("Asha Verma")
+        self.assertTrue(1 <= nn["number"] <= 9)
+        pm = personal_months(8)
+        self.assertEqual(len(pm), 12)
+        self.assertEqual(pm[0], 9)  # 8 + 1 -> 9
+        self.assertEqual(pm[1], 1)  # 8 + 2 = 10 -> 1
+        prof = full_profile("Asha Verma", "2000-02-22")
+        self.assertEqual((prof["mulank"], prof["bhagyank"], prof["personal_year"]), (4, 8, 8))
+        self.assertIn("mulank_bhagyank_fit", prof)
+
     def test_prompt_carries_numbers_language_and_rules(self):
-        n = calculate_numbers("2000-02-22")
+        n = full_profile("Asha Verma", "2000-02-22")
+        n["dob"] = "2000-02-22"
         for lang in ("en", "hi"):
             prompt = build_prompt("Asha Verma", n, lang)
             self.assertIn("Mulank (from birth day): 4", prompt)
@@ -76,6 +96,11 @@ class NumbersAndPrompt(unittest.TestCase):
                 self.assertIn(f"## {i}. {h}", prompt)
             self.assertIn("Never promise or guarantee", prompt)
         self.assertIn("Devanagari", build_prompt("A", n, "hi"))
+        love = build_prompt("Asha Verma", dict(n, focus="love_marriage"), "en")
+        self.assertIn("Partner Mulank with your Mulank 4", love)
+        self.assertIn("## 3. Partner Numbers That Match You", love)
+        self.assertIn("TOPIC", love)
+        self.assertNotIn("Partner Mulank", build_prompt("Asha Verma", dict(n, focus="career"), "en"))
 
     def test_validate_narrative(self):
         self.assertTrue(gen.validate_narrative("Intro\n" + narrative("en"), "en", 2027).startswith("## 1."))
@@ -91,6 +116,8 @@ class NumbersAndPrompt(unittest.TestCase):
             gen.validate_narrative(narrative("hi") + " सफलता की पूरी गारंटी है।", "hi", 2027)
         with self.assertRaises(gen.NumerologyReportError):
             gen.validate_narrative(narrative("en", words_per_section=30), "en", 2027)
+        with self.assertRaises(gen.NumerologyReportError):
+            gen.validate_narrative(narrative("en").replace("March", "x").replace("October", "y"), "en", 2027)
 
     def test_generator_is_known(self):
         self.assertIn("numerology_v1", KNOWN_GENERATORS)
@@ -133,8 +160,8 @@ class OrderAndGeneration(unittest.TestCase):
             with self.assertRaises(OrderValidationError):
                 OrderService().create_pending_order(bad)
 
-    def _generate(self, language, outputs):
-        order = self._paid_order(language=language)
+    def _generate(self, language, outputs, **over):
+        order = self._paid_order(language=language, **over)
         with patch.object(gen, "send_email", self._fake_send):
             gen.route_numerology_report_generation(order.id, executor=FakeExecutor(outputs), reports_dir=self.tmp)
         db.session.expire_all()
@@ -145,12 +172,15 @@ class OrderAndGeneration(unittest.TestCase):
         self.assertEqual((order.report_stage, order.email_status), ("Ready", "SENT"))
         mail = self.sent[0]
         self.assertEqual(mail["subject"], "Your Personal Numerology Report")
-        self.assertIn("numerology report", mail["body"])
+        self.assertIn("Personal Numerology Report", mail["body"])
         reader = PdfReader(mail["pdf"])
         text = "\n".join(p.extract_text() for p in reader.pages)
         self.assertIn("Personal Numerology Report", text)
         self.assertIn("Mulank", text)
         self.assertIn("Personal Year 2027", text)
+        self.assertIn("Lo Shu", text)
+        self.assertIn("Repeated", text)
+        self.assertIn("October", text)
         self.assertNotIn("TOB", text)
         self.assertNotIn("None", text)
         self.assertGreaterEqual(len(reader.pages), 3)
@@ -161,6 +191,29 @@ class OrderAndGeneration(unittest.TestCase):
         text = "\n".join(p.extract_text() for p in PdfReader(self.sent[0]["pdf"]).pages)
         self.assertIn("मूलांक", text)
         self.assertNotIn("TOB", text)
+
+    def test_focus_from_landing_page(self):
+        order = OrderService().create_pending_order(payload(focus="job_change"))
+        self.assertEqual(order.partner_payload, {"focus": "job_change"})
+        self.assertEqual(OrderService().create_pending_order(payload()).partner_payload, {"focus": "general"})
+        with self.assertRaises(OrderValidationError):
+            OrderService().create_pending_order(payload(focus="lottery"))
+
+    def test_wealth_report_has_own_title_headings_and_months(self):
+        order = self._generate("en", [narrative("en", focus="wealth")], focus="wealth")
+        self.assertEqual(order.report_stage, "Ready")
+        mail = self.sent[0]
+        self.assertEqual(mail["subject"], "Your Money & Wealth Numerology Report")
+        text = "\n".join(p.extract_text() for p in PdfReader(mail["pdf"]).pages)
+        self.assertIn("Money & Wealth Numerology Report", text)
+        self.assertIn("Where Money Leaks", text)
+        self.assertIn("Save; avoid lending", text)  # money month theme for Personal Month 2
+
+    def test_hindi_love_report(self):
+        order = self._generate("hi", [narrative("hi", focus="love_marriage")], focus="love_marriage")
+        self.assertEqual(order.report_stage, "Ready")
+        text = "\n".join(p.extract_text() for p in PdfReader(self.sent[0]["pdf"]).pages)
+        self.assertIn("पार्टनर", text)
 
     def test_retry_once_on_invalid_output(self):
         order = self._generate("en", [narrative("en", bad=True), narrative("en")])

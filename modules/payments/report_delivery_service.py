@@ -70,9 +70,11 @@ def delivery_message(order: Order) -> tuple[str, str]:
             f"Hello {order.name},\n\nCongratulations on your little one! Please find attached the Baby Janam Kundali report, with the birth chart, name letter, Gand Mool check and sanskar muhurat dates.{invitation}\n\nRegards,\nTeam Jyotishasha",
         )
     if order.product == "numerology_report":
+        from modules.numerology_report.topics import focus_title, order_focus
+        title = focus_title(order_focus(order), "en")
         return (
-            "Your Personal Numerology Report",
-            f"Hello {order.name},\n\nPlease find attached your personalized numerology report.{invitation}\n\nRegards,\nTeam Jyotishasha",
+            f"Your {title}",
+            f"Hello {order.name},\n\nPlease find attached your {title}, prepared from your date of birth.{invitation}\n\nRegards,\nTeam Jyotishasha",
         )
     return (
         f"Your {report_display_name(order)}",

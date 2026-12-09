@@ -18,13 +18,13 @@ from modules.payments.report_i18n_labels import get_label
 from modules.payments.report_product_registry import ReportProduct
 from app_config import JYOTISHASHA_PLAY_STORE_URL, JYOTISHASHA_APP_STORE_URL
 
-from .numbers import calculate_numbers
-from .prompt import build_prompt, section_headings
+from .numbers import full_profile
+from .prompt import build_prompt, section_headings, MONTHS, WEEKDAYS, FIT_WORDS
+from .topics import DEFAULT_FOCUS, focus_title, month_themes, normalize_focus, order_focus
 
 NUMEROLOGY_GENERATOR = "numerology_v1"
 NUMEROLOGY_SLUG = "numerology_report"
 
-TITLE = {"en": "Personal Numerology Report", "hi": "व्यक्तिगत अंक ज्योतिष रिपोर्ट"}
 SUBTITLE = {"en": "Mulank, Bhagyank and Personal Year {year} read together",
             "hi": "मूलांक, भाग्यांक और {year} का व्यक्तिगत वर्ष अंक, एक साथ"}
 CARD_LABELS = {
@@ -64,7 +64,7 @@ class NumerologyReportError(Exception):
     pass
 
 
-def validate_narrative(text: str, language: str, year: int) -> str:
+def validate_narrative(text: str, language: str, year: int, focus: str = DEFAULT_FOCUS) -> str:
     """Return the text from the first heading on, or raise if it misses the contract."""
     if not isinstance(text, str):
         raise NumerologyReportError("Narrative is not text.")
@@ -72,12 +72,15 @@ def validate_narrative(text: str, language: str, year: int) -> str:
     if start < 0:
         raise NumerologyReportError("Narrative is missing the first section heading.")
     body = text[start:].strip()
-    for i, heading in enumerate(section_headings(language, year), 1):
+    for i, heading in enumerate(section_headings(language, year, focus), 1):
         if f"## {i}." not in body:
             raise NumerologyReportError(f"Narrative is missing section {i} ({heading}).")
     words = len(body.split())
     if words < 700:
         raise NumerologyReportError(f"Narrative too short ({words} words).")
+    month_hits = sum(1 for mo in MONTHS["hi" if language == "hi" else "en"] if mo in body)
+    if month_hits < 2:
+        raise NumerologyReportError("Narrative does not name specific months.")
     if _BANNED.search(body) or _affirms_guarantee(body):
         raise NumerologyReportError("Narrative contains guarantee/AI wording.")
     return body
@@ -90,10 +93,33 @@ def generate_narrative(name: str, numbers: dict, language: str, executor=None, a
     for _ in range(attempts):
         text, _raw = executor.run(prompt)
         try:
-            return validate_narrative(text, language, numbers["target_year"])
+            return validate_narrative(text, language, numbers["target_year"], numbers.get("focus", DEFAULT_FOCUS))
         except NumerologyReportError as exc:
             last_error = exc
     raise last_error
+
+
+GRID_TEXT = {
+    "en": ("Your Lo Shu Grid", "Repeated: {r} · Missing: {m}"),
+    "hi": ("आपका लो शू ग्रिड", "दोहराए अंक: {r} · गायब अंक: {m}"),
+}
+EXTRA_CARDS = {
+    "en": ("Name number", "From the letters of your name (Chaldean)", "Born on", "Mulank {m} + Bhagyank {b}"),
+    "hi": ("नामांक", "आपके नाम के अक्षरों से (कीरो पद्धति)", "जन्म का दिन", "मूलांक {m} + भाग्यांक {b}"),
+}
+MONTH_TABLE = {
+    "en": ("Your {year} month by month", ["Month", "Personal Month", "Focus"]),
+    "hi": ("{year} महीने-दर-महीने", ["महीना", "व्यक्तिगत माह अंक", "फ़ोकस"]),
+}
+
+
+def _subtitle(focus, lang: str, year: int) -> str:
+    from .topics import FOCUS
+    focus = normalize_focus(focus)
+    if focus == DEFAULT_FOCUS:
+        return SUBTITLE[lang].format(year=year)
+    q = FOCUS[focus]["question"][lang].format(year=year)
+    return q[:1].upper() + q[1:]
 
 
 def pdf_arguments(name: str, dob: str, numbers: dict, narrative: str, language: str) -> dict:
@@ -104,11 +130,35 @@ def pdf_arguments(name: str, dob: str, numbers: dict, narrative: str, language: 
         {"label": label.format(year=year), "value": str(value), "detail": detail.format(year=year)}
         for label, value, detail in zip(CARD_LABELS[lang], values, CARD_DETAILS[lang])
     ]
+    extra = EXTRA_CARDS[lang]
+    if numbers.get("name_number"):
+        nn = numbers["name_number"]
+        cards.append({"label": extra[0], "value": f"{nn['number']} ({nn['compound']})", "detail": extra[1]})
+    if "weekday" in numbers:
+        cards.append({"label": extra[2], "value": WEEKDAYS[lang][numbers["weekday"]],
+                      "detail": extra[3].format(m=values[0], b=values[1]) + ": "
+                      + FIT_WORDS[lang][numbers["mulank_bhagyank_fit"]]})
+    tables = []
+    if "lo_shu" in numbers:
+        g = numbers["lo_shu"]
+        none = "—"
+        tables.append({
+            "heading": GRID_TEXT[lang][0], "headers": [], "rows": g["grid"], "css_class": "grid-table",
+            "note": GRID_TEXT[lang][1].format(
+                r=", ".join(map(str, g["repeated"])) or none, m=", ".join(map(str, g["missing"])) or none),
+        })
+    if "personal_months" in numbers:
+        heading, headers = MONTH_TABLE[lang]
+        tables.append({
+            "heading": heading.format(year=year), "headers": headers,
+            "rows": [[MONTHS[lang][i], str(pm), month_themes(numbers.get("focus"), lang)[pm]]
+                     for i, pm in enumerate(numbers["personal_months"])],
+        })
     return dict(
         user_info={"name": name, "dob": dob}, summary_blocks={}, gpt_response=narrative,
-        kundali_drawing=None, used_placeholders=[], product=TITLE[lang],
-        report_subtitle=SUBTITLE[lang].format(year=year), language=lang, narrative_style="plain",
-        result_cards=cards, disclaimer=DISCLAIMER[lang],
+        kundali_drawing=None, used_placeholders=[], product=focus_title(numbers.get("focus"), lang),
+        report_subtitle=_subtitle(numbers.get("focus"), lang, year), language=lang, narrative_style="plain",
+        result_cards=cards, tables=tables, disclaimer=DISCLAIMER[lang],
         app_download={
             "heading": get_label("app_download_heading", lang),
             "benefit_text": get_label("app_download_body", lang),
@@ -153,7 +203,9 @@ def route_numerology_report_generation(order_id: int, executor=None, reports_dir
 
     try:
         language = "hi" if (order.language or "en") == "hi" else "en"
-        numbers = calculate_numbers(order.dob)
+        numbers = full_profile(order.name, order.dob)
+        numbers["dob"] = order.dob
+        numbers["focus"] = order_focus(order)
         narrative = generate_narrative(order.name, numbers, language, executor=executor)
         safe_name = re.sub(r"[^A-Za-z0-9]+", "_", order.name or "customer").strip("_") or "customer"
         base = reports_dir or "/home/Jyotishasha/reports"

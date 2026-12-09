@@ -283,6 +283,12 @@ def validate_report_order_fields(product: ReportProduct, payload: Dict[str, Any]
             raise OrderValidationError("dob cannot be in the future.")
         if payload.get("language", "en") not in ("en", "hi"):
             raise OrderValidationError("language must be 'en' or 'hi'.")
+        # Report topic (from the landing page). Stored in partner_payload: this product has no partner.
+        from modules.numerology_report.topics import FOCUS
+        focus = payload.get("focus") or "general"
+        if focus not in FOCUS:
+            raise OrderValidationError(f"focus must be one of: {', '.join(FOCUS)}.")
+        partner_payload = {"focus": focus}
     elif product.generator == FOCUSED_GENERATOR:
         # P0.3 -- focused_v1 (54 SELF focused products). Same required-field
         # set as every standard report (STANDARD_REQUIRED_FIELDS, unchanged),
