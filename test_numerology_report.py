@@ -24,7 +24,7 @@ from unittest.mock import patch  # noqa: E402
 from modules.payments.order_service import OrderService, OrderValidationError  # noqa: E402
 from modules.payments.report_generation_dispatcher import KNOWN_GENERATORS  # noqa: E402
 from modules.payments.report_product_registry import ReportProduct  # noqa: E402
-from modules.numerology_report.numbers import calculate_numbers  # noqa: E402
+from modules.numerology_report.numbers import calculate_numbers, full_profile, lo_shu, name_number, personal_months  # noqa: E402
 from modules.numerology_report.prompt import build_prompt, section_headings  # noqa: E402
 from modules.numerology_report import generator as gen  # noqa: E402
 
@@ -38,6 +38,7 @@ def narrative(language, year=2027, words_per_section=150, bad=False):
     for i, h in enumerate(section_headings(language, year), 1):
         parts.append(f"## {i}. {h}\n\n" + filler * (words_per_section // 12))
     text = "\n\n".join(parts)
+    text += {"en": " March and October stand out.", "hi": " मार्च और अक्टूबर ख़ास रहेंगे।"}[language]
     return text + (" This is guaranteed." if bad else "")
 
 
@@ -66,8 +67,27 @@ class NumbersAndPrompt(unittest.TestCase):
         self.assertEqual(calculate_numbers("2000-02-29")["mulank"], 2)
         self.assertEqual(calculate_numbers("1988-08-09")["bhagyank"], 7)  # 1+9+8+8+0+8+0+9=43 -> 7
 
+    def test_lo_shu_name_and_months(self):
+        g = lo_shu("2000-02-22", 4, 8)
+        self.assertEqual(g["counts"][2], 4)
+        self.assertEqual(g["repeated"], [2])
+        self.assertIn(5, g["missing"])
+        self.assertNotIn(8, g["missing"])
+        self.assertNotIn(4, g["missing"])
+        self.assertIsNone(name_number("आशा"))
+        nn = name_number("Asha Verma")
+        self.assertTrue(1 <= nn["number"] <= 9)
+        pm = personal_months(8)
+        self.assertEqual(len(pm), 12)
+        self.assertEqual(pm[0], 9)  # 8 + 1 -> 9
+        self.assertEqual(pm[1], 1)  # 8 + 2 = 10 -> 1
+        prof = full_profile("Asha Verma", "2000-02-22")
+        self.assertEqual((prof["mulank"], prof["bhagyank"], prof["personal_year"]), (4, 8, 8))
+        self.assertIn("mulank_bhagyank_fit", prof)
+
     def test_prompt_carries_numbers_language_and_rules(self):
-        n = calculate_numbers("2000-02-22")
+        n = full_profile("Asha Verma", "2000-02-22")
+        n["dob"] = "2000-02-22"
         for lang in ("en", "hi"):
             prompt = build_prompt("Asha Verma", n, lang)
             self.assertIn("Mulank (from birth day): 4", prompt)
@@ -91,6 +111,8 @@ class NumbersAndPrompt(unittest.TestCase):
             gen.validate_narrative(narrative("hi") + " सफलता की पूरी गारंटी है।", "hi", 2027)
         with self.assertRaises(gen.NumerologyReportError):
             gen.validate_narrative(narrative("en", words_per_section=30), "en", 2027)
+        with self.assertRaises(gen.NumerologyReportError):
+            gen.validate_narrative(narrative("en").replace("March", "x").replace("October", "y"), "en", 2027)
 
     def test_generator_is_known(self):
         self.assertIn("numerology_v1", KNOWN_GENERATORS)
@@ -151,6 +173,9 @@ class OrderAndGeneration(unittest.TestCase):
         self.assertIn("Personal Numerology Report", text)
         self.assertIn("Mulank", text)
         self.assertIn("Personal Year 2027", text)
+        self.assertIn("Lo Shu", text)
+        self.assertIn("Repeated", text)
+        self.assertIn("October", text)
         self.assertNotIn("TOB", text)
         self.assertNotIn("None", text)
         self.assertGreaterEqual(len(reader.pages), 3)

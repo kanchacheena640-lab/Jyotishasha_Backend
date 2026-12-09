@@ -18,8 +18,8 @@ from modules.payments.report_i18n_labels import get_label
 from modules.payments.report_product_registry import ReportProduct
 from app_config import JYOTISHASHA_PLAY_STORE_URL, JYOTISHASHA_APP_STORE_URL
 
-from .numbers import calculate_numbers
-from .prompt import build_prompt, section_headings
+from .numbers import full_profile
+from .prompt import build_prompt, section_headings, MONTHS, MONTH_THEMES, WEEKDAYS, FIT_WORDS
 
 NUMEROLOGY_GENERATOR = "numerology_v1"
 NUMEROLOGY_SLUG = "numerology_report"
@@ -78,6 +78,9 @@ def validate_narrative(text: str, language: str, year: int) -> str:
     words = len(body.split())
     if words < 700:
         raise NumerologyReportError(f"Narrative too short ({words} words).")
+    month_hits = sum(1 for mo in MONTHS["hi" if language == "hi" else "en"] if mo in body)
+    if month_hits < 2:
+        raise NumerologyReportError("Narrative does not name specific months.")
     if _BANNED.search(body) or _affirms_guarantee(body):
         raise NumerologyReportError("Narrative contains guarantee/AI wording.")
     return body
@@ -96,6 +99,20 @@ def generate_narrative(name: str, numbers: dict, language: str, executor=None, a
     raise last_error
 
 
+GRID_TEXT = {
+    "en": ("Your Lo Shu Grid", "Repeated: {r} · Missing: {m}"),
+    "hi": ("आपका लो शू ग्रिड", "दोहराए अंक: {r} · गायब अंक: {m}"),
+}
+EXTRA_CARDS = {
+    "en": ("Name number", "From the letters of your name (Chaldean)", "Born on", "Mulank {m} + Bhagyank {b}"),
+    "hi": ("नामांक", "आपके नाम के अक्षरों से (कीरो पद्धति)", "जन्म का दिन", "मूलांक {m} + भाग्यांक {b}"),
+}
+MONTH_TABLE = {
+    "en": ("Your {year} month by month", ["Month", "Personal Month", "Focus"]),
+    "hi": ("{year} महीने-दर-महीने", ["महीना", "व्यक्तिगत माह अंक", "फ़ोकस"]),
+}
+
+
 def pdf_arguments(name: str, dob: str, numbers: dict, narrative: str, language: str) -> dict:
     lang = "hi" if language == "hi" else "en"
     year = numbers["target_year"]
@@ -104,11 +121,35 @@ def pdf_arguments(name: str, dob: str, numbers: dict, narrative: str, language: 
         {"label": label.format(year=year), "value": str(value), "detail": detail.format(year=year)}
         for label, value, detail in zip(CARD_LABELS[lang], values, CARD_DETAILS[lang])
     ]
+    extra = EXTRA_CARDS[lang]
+    if numbers.get("name_number"):
+        nn = numbers["name_number"]
+        cards.append({"label": extra[0], "value": f"{nn['number']} ({nn['compound']})", "detail": extra[1]})
+    if "weekday" in numbers:
+        cards.append({"label": extra[2], "value": WEEKDAYS[lang][numbers["weekday"]],
+                      "detail": extra[3].format(m=values[0], b=values[1]) + ": "
+                      + FIT_WORDS[lang][numbers["mulank_bhagyank_fit"]]})
+    tables = []
+    if "lo_shu" in numbers:
+        g = numbers["lo_shu"]
+        none = "—"
+        tables.append({
+            "heading": GRID_TEXT[lang][0], "headers": [],
+            "rows": g["grid"] + [[GRID_TEXT[lang][1].format(
+                r=", ".join(map(str, g["repeated"])) or none, m=", ".join(map(str, g["missing"])) or none), "", ""]],
+        })
+    if "personal_months" in numbers:
+        heading, headers = MONTH_TABLE[lang]
+        tables.append({
+            "heading": heading.format(year=year), "headers": headers,
+            "rows": [[MONTHS[lang][i], str(pm), MONTH_THEMES[lang][pm]]
+                     for i, pm in enumerate(numbers["personal_months"])],
+        })
     return dict(
         user_info={"name": name, "dob": dob}, summary_blocks={}, gpt_response=narrative,
         kundali_drawing=None, used_placeholders=[], product=TITLE[lang],
         report_subtitle=SUBTITLE[lang].format(year=year), language=lang, narrative_style="plain",
-        result_cards=cards, disclaimer=DISCLAIMER[lang],
+        result_cards=cards, tables=tables, disclaimer=DISCLAIMER[lang],
         app_download={
             "heading": get_label("app_download_heading", lang),
             "benefit_text": get_label("app_download_body", lang),
@@ -153,7 +194,8 @@ def route_numerology_report_generation(order_id: int, executor=None, reports_dir
 
     try:
         language = "hi" if (order.language or "en") == "hi" else "en"
-        numbers = calculate_numbers(order.dob)
+        numbers = full_profile(order.name, order.dob)
+        numbers["dob"] = order.dob
         narrative = generate_narrative(order.name, numbers, language, executor=executor)
         safe_name = re.sub(r"[^A-Za-z0-9]+", "_", order.name or "customer").strip("_") or "customer"
         base = reports_dir or "/home/Jyotishasha/reports"
