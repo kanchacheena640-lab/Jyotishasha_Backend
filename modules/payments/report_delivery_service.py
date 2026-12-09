@@ -64,6 +64,11 @@ def delivery_message(order: Order) -> tuple[str, str]:
             f"Your {report_display_name(order)}",
             f"Hello {order.name},\n\nYour Love & Relationship report is ready.{invitation}",
         )
+    if order.product == "baby_janam_kundali_report":
+        return (
+            "Your Baby Janam Kundali Report",
+            f"Hello {order.name},\n\nCongratulations on your little one! Please find attached the Baby Janam Kundali report, with the birth chart, name letter, Gand Mool check and sanskar muhurat dates.{invitation}\n\nRegards,\nTeam Jyotishasha",
+        )
     if order.product == "numerology_report":
         return (
             "Your Personal Numerology Report",

@@ -88,8 +88,8 @@ def main():
         # spouse_nature_report (migration ec4f2103b154), which shares the
         # same original-report semantics and is part of PRODUCT_PRICES.
         r2_seeded = {slug: p for slug, p in seeded.items() if p.generator not in ("focused_v1", "focused_dual_v1")}
-        check("1: PRODUCT_PRICES has exactly 27 entries (sanity, not assumed)", len(PRODUCT_PRICES) == 27)
-        check("1: report_products has exactly 27 non-focused rows (R2's 25 + SNR-2D + PH27)", len(r2_seeded) == 27)
+        check("1: PRODUCT_PRICES has exactly 28 entries (sanity, not assumed)", len(PRODUCT_PRICES) == 28)
+        check("1: report_products has exactly 28 non-focused rows (R2's 25 + SNR-2D + PH27 + baby)", len(r2_seeded) == 28)
         check("1: every PRODUCT_PRICES slug has exactly one report_products row", set(PRODUCT_PRICES.keys()) == set(r2_seeded.keys()))
         check("2: no non-focused report_products row exists outside PRODUCT_PRICES's own slugs", set(r2_seeded.keys()) - set(PRODUCT_PRICES.keys()) == set())
 
