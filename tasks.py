@@ -315,6 +315,12 @@ def _generate_and_send_report_core(order_id):
                 route_numerology_report_generation(order_id)
                 return
 
+            # Paid astrologer consultation: booking emails only, no report.
+            if isinstance(product, str) and product.startswith("consultation_"):
+                from modules.consultation.booking import route_consultation_booking
+                route_consultation_booking(order_id)
+                return
+
             if product in FOCUSED_QUESTION_KEYS:
                 from modules.focused_reports.paid_report_router import route_focused_report_generation
                 route_focused_report_generation(order_id)
