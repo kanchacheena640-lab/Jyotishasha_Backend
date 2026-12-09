@@ -363,6 +363,27 @@ def main():
                 resp = client.post("/admin/api/resend/999999999", headers={"X-Admin-Bridge-Key": BRIDGE_SECRET})
                 check("C: nonexistent order_id through bridge -> 404", resp.status_code == 404)
 
+                # Failed generation: Resend re-runs generation via resume(), never retry_delivery().
+                mock_service.retry_delivery.reset_mock()
+                mock_service.resume.return_value = SimpleNamespace(
+                    resumed=True, task_id=None,
+                    decision=SimpleNamespace(report_stage="Failed", reason="resume allowed"),
+                )
+                order.report_stage = "Failed"
+                db.session.commit()
+                resp = client.post(f"/admin/api/resend/{order.id}", headers={"X-Admin-Bridge-Key": BRIDGE_SECRET})
+                check("C: Failed order resend -> 200", resp.status_code == 200)
+                mock_service.resume.assert_called_once_with(order.id)
+                check("C: Failed order resend never calls retry_delivery", mock_service.retry_delivery.call_count == 0)
+                mock_service.resume.return_value = SimpleNamespace(
+                    resumed=False, task_id=None,
+                    decision=SimpleNamespace(report_stage="Failed", reason="not paid"),
+                )
+                resp = client.post(f"/admin/api/resend/{order.id}", headers={"X-Admin-Bridge-Key": BRIDGE_SECRET})
+                check("C: ineligible Failed order resend -> 409", resp.status_code == 409)
+                resp = client.post(f"/admin/api/resend/{order.id}")
+                check("C: Failed order resend without auth -> 401", resp.status_code == 401)
+
             os.environ.pop("ADMIN_BRIDGE_SECRET", None)
 
         finally:
