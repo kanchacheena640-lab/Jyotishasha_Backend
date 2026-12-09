@@ -1,6 +1,9 @@
 """Prompt for the Personal Numerology Report. Numbers come from numbers.py, never from the model."""
 from __future__ import annotations
 
+from .numbers import pair_fit
+from .topics import DEFAULT_FOCUS, FOCUS, normalize_focus
+
 # Short anchor themes so the interpretation stays consistent with the website readings.
 THEMES = {
     "en": {
@@ -33,37 +36,14 @@ MONTHS = {
     "hi": ["जनवरी", "फ़रवरी", "मार्च", "अप्रैल", "मई", "जून", "जुलाई", "अगस्त", "सितंबर", "अक्टूबर",
            "नवंबर", "दिसंबर"],
 }
-# One-line theme of a Personal Month number (shown in the PDF month table; not AI-written).
-MONTH_THEMES = {
-    "en": {1: "Start something new; take the first step", 2: "Patience, partnerships, listening",
-           3: "Communicate, learn, share ideas", 4: "Plan, organise, steady work",
-           5: "Change, travel, new contacts", 6: "Family, responsibility, home matters",
-           7: "Reflect, study, rest and review", 8: "Money, effort, practical decisions",
-           9: "Finish pending work, let go, give back"},
-    "hi": {1: "नई शुरुआत, पहला कदम", 2: "धैर्य, साझेदारी, सुनना", 3: "बातचीत, सीखना, विचार साझा करना",
-           4: "योजना, व्यवस्था, लगातार मेहनत", 5: "बदलाव, यात्रा, नए संपर्क",
-           6: "परिवार, ज़िम्मेदारी, घर के काम", 7: "चिंतन, पढ़ाई, आराम और समीक्षा",
-           8: "पैसा, मेहनत, व्यावहारिक फ़ैसले", 9: "अधूरे काम पूरे करना, छोड़ना, सेवा"},
-}
 FIT_WORDS = {
     "en": {"harmony": "natural harmony", "balanced": "balanced / growth pair", "patience": "needs extra patience"},
     "hi": {"harmony": "स्वाभाविक तालमेल", "balanced": "संतुलित / विकास वाली जोड़ी", "patience": "अतिरिक्त धैर्य चाहिए"},
 }
 
-SECTIONS = {
-    "en": [
-        "Your Numerology Profile and Lo Shu Grid", "Nature and Natural Strengths", "Work, Career and Money",
-        "Relationships and Family", "Personal Year {year}: What to Focus On", "Practical Steps for {year}",
-    ],
-    "hi": [
-        "आपकी अंक ज्योतिष प्रोफ़ाइल और लो शू ग्रिड", "स्वभाव और स्वाभाविक ताकतें", "काम, करियर और पैसा",
-        "रिश्ते और परिवार", "{year} का व्यक्तिगत वर्ष: किस पर ध्यान दें", "{year} के लिए व्यावहारिक कदम",
-    ],
-}
-
-
-def section_headings(language: str, year: int) -> list[str]:
-    return [s.format(year=year) for s in SECTIONS[language]]
+def section_headings(language: str, year: int, focus: str = DEFAULT_FOCUS) -> list[str]:
+    lang = "hi" if language == "hi" else "en"
+    return [s.format(year=year) for s in FOCUS[normalize_focus(focus)]["sections"][lang]]
 
 
 def _nums(values, lang):
@@ -79,7 +59,16 @@ def build_prompt(name: str, profile: dict, language: str) -> str:
     m, b, py = profile["mulank"], profile["bhagyank"], profile["personal_year"]
     grid = profile["lo_shu"]
     nn = profile["name_number"]
-    headings = "\n".join(f"## {i}. {h}" for i, h in enumerate(section_headings(lang, year), 1))
+    focus = normalize_focus(profile.get("focus"))
+    topic = FOCUS[focus]
+    headings = "\n".join(f"## {i}. {h}" for i, h in enumerate(section_headings(lang, year, focus), 1))
+    partner_line = ""
+    if focus == "love_marriage":
+        groups = {"harmony": [], "balanced": [], "patience": []}
+        for x in range(1, 10):
+            groups[pair_fit(m, x)].append(str(x))
+        partner_line = ("\n- Partner Mulank with your Mulank " + str(m) + ": "
+                        + "; ".join(f"{FIT_WORDS['en'][k]}: {', '.join(v) or 'none'}" for k, v in groups.items()))
     first_name = (name or "").strip().split(" ")[0] or ("आप" if lang == "hi" else "you")
     language_rule = (
         "Write the whole report in simple, warm Hindi (Devanagari script). Common English words like career, "
@@ -103,11 +92,15 @@ FACTS (already calculated -- use exactly these, never recalculate, change or inv
 - Bhagyank (from full date of birth): {b} -- ruled by {planet[b]}; themes: {t[b]}
 - Mulank {m} with Bhagyank {b}: {FIT_WORDS['en'][profile['mulank_bhagyank_fit']]}
 - Personal Year {year} (birth day + birth month + {year}): {py} -- themes: {t[py]}
-{name_line}
+{name_line}{partner_line}
 - Lo Shu grid (DOB digits, zeros ignored, plus Bhagyank{' and Mulank' if int(profile['dob'][8:10]) > 9 else ''}):
   repeated numbers: {repeated}
   missing numbers: {missing}
 - Personal Months of {year} (a table of all 12 is printed separately in the PDF): {months}
+
+TOPIC (the reason they bought this report): {topic['question']['en'].format(year=year)}.
+{topic['guide']}
+Every section, including Section 1, must connect back to this topic. Do not drift into unrelated life areas.
 
 PERSONALISATION (most important):
 The reader must feel this was written for their date of birth, not for everyone with Mulank {m}.
