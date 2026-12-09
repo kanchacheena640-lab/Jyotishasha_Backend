@@ -54,6 +54,10 @@ UI = {
         "dasha_h": "Dasha roadmap: first 20 years", "d_head": ["Mahadasha / Antardasha", "Child's age", "Dates"],
         "age": "{y} yr {m} mo", "beyond": " (continues)",
         "sanskar_h": "Personal sanskar muhurat dates", "s_head": ["Sanskar", "Date", "Day", "Nakshatra / Tithi"],
+        "more_muhurat": "For other muhurat, visit Jyotishasha.com or download the Jyotishasha app.",
+        "visit_site": "Muhurat on Jyotishasha.com", "get_app": "Download the app",
+        "consult": "Want a one-to-one discussion with our astrologer? Book an appointment, only ₹2100.",
+        "book": "Book appointment",
         "s_past": "Traditional window has passed", "s_none": "No clean date in the next weeks; check the monthly muhurat page",
         "gand_h": "Gand Mool", "gand_yes": "Your baby's Moon is in {n}, a Gand Mool nakshatra. Traditionally a Gand Mool Shanti puja is done when the Moon returns to {n}, about 27 days after birth{date}. It is a routine, protective ritual; it is not a sign of harm.",
         "gand_date": " (around {d} at your birth place)", "gand_no": "Your baby's Moon is in {n}, which is not a Gand Mool nakshatra. No Gand Mool Shanti is needed.",
@@ -75,6 +79,10 @@ UI = {
         "dasha_h": "दशा रोडमैप: पहले 20 वर्ष", "d_head": ["महादशा / अंतर्दशा", "बच्चे की आयु", "तिथियाँ"],
         "age": "{y} वर्ष {m} माह", "beyond": " (आगे जारी)",
         "sanskar_h": "शिशु के लिए संस्कार मुहूर्त तिथियाँ", "s_head": ["संस्कार", "तिथि", "वार", "नक्षत्र / तिथि"],
+        "more_muhurat": "दूसरे मुहूर्त के लिए Jyotishasha.com देखें या Jyotishasha ऐप डाउनलोड करें।",
+        "visit_site": "Jyotishasha.com पर मुहूर्त", "get_app": "ऐप डाउनलोड करें",
+        "consult": "हमारे ज्योतिषी से एक-से-एक बात करनी है? अपॉइंटमेंट बुक करें, सिर्फ़ ₹2100।",
+        "book": "अपॉइंटमेंट बुक करें",
         "s_past": "परंपरागत समय निकल चुका है", "s_none": "आने वाले हफ़्तों में शुद्ध तिथि नहीं; मासिक मुहूर्त पेज देखें",
         "gand_h": "गंड मूल", "gand_yes": "शिशु का चंद्रमा {n} नक्षत्र में है, जो गंड मूल नक्षत्र है। परंपरा से जन्म के लगभग 27 दिन बाद, जब चंद्रमा फिर {n} में आता है, गंड मूल शांति पूजा की जाती है{date}। यह एक सामान्य, रक्षात्मक विधि है; इसमें डरने की कोई बात नहीं।",
         "gand_date": " (आपके जन्म स्थान पर लगभग {d})", "gand_no": "शिशु का चंद्रमा {n} नक्षत्र में है, जो गंड मूल नक्षत्र नहीं है। गंड मूल शांति की ज़रूरत नहीं।",
@@ -209,6 +217,21 @@ def _fmt_date(iso: str, lang: str) -> str:
     return d.strftime("%d %b %Y").lstrip("0")
 
 
+SITE_MUHURAT_URL = {"en": "https://www.jyotishasha.com/panchang/muhurat", "hi": "https://www.jyotishasha.com/hi/panchang/muhurat"}
+CONSULT_URL = {"en": "https://www.jyotishasha.com/consultation", "hi": "https://www.jyotishasha.com/hi/consultation"}
+
+
+def sanskar_cta(lang: str) -> dict:
+    """Box under the sanskar dates: more muhurat on the site/app + paid astrologer appointment."""
+    from app_config import JYOTISHASHA_PLAY_STORE_URL
+    u = UI[lang]
+    return {"lines": [
+        {"text": u["more_muhurat"], "links": [{"text": u["visit_site"], "url": SITE_MUHURAT_URL[lang]},
+                                              {"text": u["get_app"], "url": JYOTISHASHA_PLAY_STORE_URL}]},
+        {"text": u["consult"], "links": [{"text": u["book"], "url": CONSULT_URL[lang]}]},
+    ]}
+
+
 def pdf_components(ev: dict, language: str) -> dict:
     """Cards, tables and notices for generate_pdf_report_weasy, built from evidence only."""
     from services.panchang_engine import TITHI_NAMES_HI, YOGAS_HI, KARAN_HI, PAKSHA_HI
@@ -253,7 +276,8 @@ def pdf_components(ev: dict, language: str) -> dict:
                                if hi else f"{d['nakshatra']} / {d['tithi']}"])
         else:
             s_rows.append([name, u["s_past"] if s["status"] == "past" else u["s_none"], "", ""])
-    tables.append({"heading": u["sanskar_h"], "headers": u["s_head"], "rows": s_rows})
+    tables.append({"heading": u["sanskar_h"], "headers": u["s_head"], "rows": s_rows,
+                   "cta": sanskar_cta(lang)})
 
     g = ev["gand_mool"]
     if g["present"]:
