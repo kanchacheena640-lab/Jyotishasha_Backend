@@ -83,6 +83,12 @@ class NumbersAndPrompt(unittest.TestCase):
             gen.validate_narrative(narrative("en", bad=True), "en", 2027)
         with self.assertRaises(gen.NumerologyReportError):
             gen.validate_narrative(narrative("en").replace("## 4.", "4."), "en", 2027)
+        # A repeated disclaimer (negated guarantee) is fine in both languages.
+        gen.validate_narrative(narrative("en") + " Numerology does not guarantee any outcome.", "en", 2027)
+        gen.validate_narrative(narrative("hi") + " यह किसी परिणाम की गारंटी नहीं देता।", "hi", 2027)
+        gen.validate_narrative(narrative("hi") + " इसमें कोई गारंटी नहीं है।", "hi", 2027)
+        with self.assertRaises(gen.NumerologyReportError):
+            gen.validate_narrative(narrative("hi") + " सफलता की पूरी गारंटी है।", "hi", 2027)
         with self.assertRaises(gen.NumerologyReportError):
             gen.validate_narrative(narrative("en", words_per_section=30), "en", 2027)
 
