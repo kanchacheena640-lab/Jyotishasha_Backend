@@ -67,7 +67,24 @@ def get_all_orders():
 @admin_orders_bp.route('/admin/api/resend/<int:order_id>', methods=['POST'])
 @admin_or_bridge_required
 def resend_order(order_id):
-    result = ReconciliationService().retry_delivery(order_id)
+    service = ReconciliationService()
+    order = Order.query.get(order_id)
+    if order is not None and order.report_stage == "Failed":
+        # Paid order whose report generation failed: the same Resend button
+        # re-runs generation through the existing resume path (PAID-only,
+        # atomic claim, Failed -> Processing), which then emails the PDF.
+        result = service.resume(order_id)
+        if not result.resumed:
+            return jsonify({
+                "error": "Report regeneration is not currently eligible.",
+                "reason": result.decision.reason,
+                "report_stage": result.decision.report_stage,
+            }), 409
+        return jsonify({
+            "message": f"Report regeneration started for order {order_id}",
+            "task_id": result.task_id,
+        }), 200
+    result = service.retry_delivery(order_id)
     if result.decision.report_stage is None:
         return jsonify({"error": "Order not found"}), 404
     if not result.resumed:
