@@ -337,6 +337,9 @@
     .data-table.grid-table { table-layout: fixed; width: 60%; margin: 0 auto; }
     .data-table.grid-table td { text-align: center; font-size: 15pt; font-weight: bold; height: 34px; }
     .table-note { text-align: center; font-size: 10pt; margin-top: 6px; }
+    .table-cta { margin-top: 10px; padding: 10px 12px; border: 1px solid #d8b4fe; border-radius: 8px; background: #faf5ff; font-size: 10.5pt; }
+    .table-cta-line { margin: 4px 0; }
+    a.table-cta-link { color: #6d28d9; font-weight: bold; text-decoration: underline; white-space: nowrap; }
     .data-table th { background: var(--accent-soft); color: var(--ink); font-weight: bold; }
     .data-table tr:nth-child(even) td { background: #fbfaf7; }
 
@@ -626,6 +629,13 @@
         </tbody>
       </table>
       {% if table.note %}<p class="table-note">{{ table.note }}</p>{% endif %}
+      {% if table.cta and table.cta.lines %}
+        <div class="table-cta">
+          {% for line in table.cta.lines %}
+            <p class="table-cta-line">{{ line.text }}{% for link in line.links %} <a class="table-cta-link" href="{{ link.url }}">{{ link.text }} &rarr;</a>{% endfor %}</p>
+          {% endfor %}
+        </div>
+      {% endif %}
     </div>
   {% endfor %}
 
