@@ -7,7 +7,6 @@ the evidence only, so dates and names in them can never be invented by the model
 from __future__ import annotations
 
 import re
-from urllib.parse import quote
 from datetime import date
 
 from modules.payments.report_structured_output import ReportMetadataError
@@ -219,7 +218,8 @@ def _fmt_date(iso: str, lang: str) -> str:
 
 
 SITE_MUHURAT_URL = {"en": "https://www.jyotishasha.com/panchang/muhurat", "hi": "https://www.jyotishasha.com/hi/panchang/muhurat"}
-CONSULT_WHATSAPP_URL = "https://wa.me/919118877495?text=" + quote("Baby Janam Kundali report: I want to book a one-to-one astrologer appointment (Rs 2100)")
+# Paid astrologer consultation booking page (modules/consultation, website /consultation).
+CONSULT_BOOKING_URL = {"en": "https://www.jyotishasha.com/consultation", "hi": "https://www.jyotishasha.com/hi/consultation"}
 
 
 def sanskar_cta(lang: str) -> dict:
@@ -229,7 +229,7 @@ def sanskar_cta(lang: str) -> dict:
     return {"lines": [
         {"text": u["more_muhurat"], "links": [{"text": u["visit_site"], "url": SITE_MUHURAT_URL[lang]},
                                               {"text": u["get_app"], "url": JYOTISHASHA_PLAY_STORE_URL}]},
-        {"text": u["consult"], "links": [{"text": u["book"], "url": CONSULT_WHATSAPP_URL}]},
+        {"text": u["consult"], "links": [{"text": u["book"], "url": CONSULT_BOOKING_URL[lang]}]},
     ]}
 
 
