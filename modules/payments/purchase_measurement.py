@@ -111,6 +111,7 @@ ORIGINAL_REPORT_CATEGORIES = {
     "mood_mental_health_report": "self",
     "divorce_possibility_report": "self",
     "legal_disputes_report": "self",
+    "baby_janam_kundali_report": "self",
 }
 # Runtime safety net ONLY (never intended to be used): an original product that
 # somehow has no mapping above is still a real, PAID sale, so it is measured
