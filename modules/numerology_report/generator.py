@@ -45,7 +45,19 @@ DISCLAIMER = {
            "परिणाम की भविष्यवाणी या गारंटी नहीं देती। महत्वपूर्ण फ़ैसले अपनी वास्तविक परिस्थितियों और ज़रूरत हो तो "
            "पेशेवर सलाह के आधार पर लें।"),
 }
-_BANNED = re.compile(r"\bguarantee|100\s*%|will definitely|\bAI\b|ChatGPT|OpenAI|गारंटी|निश्चित रूप से होगा", re.I)
+_BANNED = re.compile(r"100\s*%|will definitely|\bAI\b|ChatGPT|OpenAI|निश्चित रूप से होगा", re.I)
+# "guarantee"/"गारंटी" is fine when negated ("this does not guarantee...", "कोई गारंटी नहीं"):
+# the model often repeats the disclaimer. Only an un-negated use fails.
+_GUARANTEE = re.compile(r"guarantee|गारंटी", re.I)
+_NEGATION = re.compile(r"\b(no|not|never|cannot|can't|doesn't|isn't|without)\b|नहीं|न ही|बिना", re.I)
+
+
+def _affirms_guarantee(text: str) -> bool:
+    for m in _GUARANTEE.finditer(text):
+        window = text[max(0, m.start() - 40): m.end() + 30]
+        if not _NEGATION.search(window):
+            return True
+    return False
 
 
 class NumerologyReportError(Exception):
@@ -66,7 +78,7 @@ def validate_narrative(text: str, language: str, year: int) -> str:
     words = len(body.split())
     if words < 700:
         raise NumerologyReportError(f"Narrative too short ({words} words).")
-    if _BANNED.search(body):
+    if _BANNED.search(body) or _affirms_guarantee(body):
         raise NumerologyReportError("Narrative contains guarantee/AI wording.")
     return body
 
