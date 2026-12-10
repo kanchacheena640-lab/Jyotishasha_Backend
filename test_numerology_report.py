@@ -228,6 +228,58 @@ class OrderAndGeneration(unittest.TestCase):
         self.assertEqual(Order.query.get(order.id).report_stage, "Failed")
         self.assertEqual(self.sent, [])
 
+    # ---- Rs101 Couple Numerology Report ----
+    def _couple(self, **over):
+        return payload(report_slug="couple_numerology_report", partner={"name": "Ravi Verma", "dob": "1998-11-05"}, **over)
+
+    def test_couple_order_needs_partner_and_costs_101(self):
+        order = OrderService().create_pending_order(self._couple())
+        self.assertEqual(order.amount_paise, 10100)
+        self.assertEqual(order.partner_payload,
+                         {"focus": "couple", "partner": {"name": "Ravi Verma", "dob": "1998-11-05"}})
+        for bad in (payload(report_slug="couple_numerology_report"),
+                    payload(report_slug="couple_numerology_report", partner={"name": "Ravi"}),
+                    payload(report_slug="couple_numerology_report", partner={"name": "Ravi", "dob": "2999-01-01"})):
+            with self.assertRaises(OrderValidationError):
+                OrderService().create_pending_order(bad)
+        with self.assertRaises(OrderValidationError):  # Rs51 product cannot be bought as a couple report
+            OrderService().create_pending_order(payload(focus="couple"))
+
+    def _generate_couple(self, language):
+        order = OrderService().create_pending_order(self._couple(language=language))
+        order.payment_status = order.status = "PAID"
+        db.session.commit()
+        fake = FakeExecutor([narrative(language, focus="couple")])
+        with patch.object(gen, "send_email", self._fake_send):
+            gen.route_numerology_report_generation(order.id, executor=fake, reports_dir=self.tmp)
+        db.session.expire_all()
+        return Order.query.get(order.id), fake
+
+    def test_couple_english_pdf_prompt_and_email(self):
+        order, fake = self._generate_couple("en")
+        self.assertEqual((order.report_stage, order.email_status), ("Ready", "SENT"))
+        prompt = fake.prompts[0]
+        self.assertIn("Partner 1: Asha", prompt)
+        self.assertIn("Partner 2: Ravi", prompt)
+        self.assertIn("Mulank pair 4 + 5", prompt)
+        mail = self.sent[0]
+        self.assertEqual(mail["subject"], "Your Couple Numerology Report")
+        self.assertIn("Ravi Verma", mail["body"])
+        text = "\n".join(p.extract_text() for p in PdfReader(mail["pdf"]).pages)
+        for needle in ("Couple Numerology Report", "Ravi Verma", "Lo Shu Grid: Asha", "Lo Shu Grid: Ravi",
+                       "MULANK PAIR", "natural harmony", "Focus together", "5 November 1998"):
+            self.assertIn(needle, text)
+        self.assertNotIn("None", text)
+
+    def test_couple_hindi_pdf(self):
+        order, _ = self._generate_couple("hi")
+        self.assertEqual(order.report_stage, "Ready")
+        text = "\n".join(p.extract_text() for p in PdfReader(self.sent[0]["pdf"]).pages)
+        # Devanagari text extraction is lossy in pypdf; check the language-neutral values instead.
+        self.assertIn("4 · 5", text)
+        self.assertIn("Asha · Ravi", text)
+        self.assertIn("5 नवंबर 1998", text)
+
     def test_wrong_product_fails_closed(self):
         order = self._paid_order()
         order.product = "career_report"

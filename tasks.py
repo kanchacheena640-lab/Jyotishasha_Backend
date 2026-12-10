@@ -310,7 +310,7 @@ def _generate_and_send_report_core(order_id):
             # them here.
             # Rs51 Personal Numerology Report (DOB-only). The router re-checks the
             # registry generator and fails closed on a mismatch.
-            if product == "numerology_report":
+            if product in ("numerology_report", "couple_numerology_report"):
                 from modules.numerology_report.generator import route_numerology_report_generation
                 route_numerology_report_generation(order_id)
                 return
