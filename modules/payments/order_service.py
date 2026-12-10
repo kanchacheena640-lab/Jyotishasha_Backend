@@ -308,10 +308,29 @@ def validate_report_order_fields(product: ReportProduct, payload: Dict[str, Any]
             raise OrderValidationError("language must be 'en' or 'hi'.")
         # Report topic (from the landing page). Stored in partner_payload: this product has no partner.
         from modules.numerology_report.topics import FOCUS
-        focus = payload.get("focus") or "general"
-        if focus not in FOCUS:
-            raise OrderValidationError(f"focus must be one of: {', '.join(FOCUS)}.")
-        partner_payload = {"focus": focus}
+        from modules.numerology_report.couple import COUPLE_FOCUS, COUPLE_SLUG
+        if product.report_slug == COUPLE_SLUG:
+            # Rs101 couple report: partner name + DOB only (no birth time/place).
+            partner = payload.get("partner")
+            if not isinstance(partner, dict):
+                raise OrderValidationError("partner details are required for this report.")
+            partner_missing = _missing_fields(partner, ("name", "dob"))
+            if partner_missing:
+                raise OrderValidationError(
+                    f"Missing required partner field(s): {', '.join('partner.' + f for f in partner_missing)}")
+            _validate_dob(partner.get("dob"), "partner.dob")
+            if date.fromisoformat(partner["dob"]) > date.today():
+                raise OrderValidationError("partner.dob cannot be in the future.")
+            partner_name = str(partner["name"]).strip()
+            if len(partner_name) > _ORDER_TEXT_LIMITS["name"]:
+                raise OrderValidationError("partner.name is too long.")
+            partner_payload = {"focus": COUPLE_FOCUS, "partner": {"name": partner_name, "dob": partner["dob"]}}
+        else:
+            focus = payload.get("focus") or "general"
+            if focus not in FOCUS or focus == COUPLE_FOCUS:
+                raise OrderValidationError(
+                    f"focus must be one of: {', '.join(f for f in FOCUS if f != COUPLE_FOCUS)}.")
+            partner_payload = {"focus": focus}
     elif product.generator == FOCUSED_GENERATOR:
         # P0.3 -- focused_v1 (54 SELF focused products). Same required-field
         # set as every standard report (STANDARD_REQUIRED_FIELDS, unchanged),

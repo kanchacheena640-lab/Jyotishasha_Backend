@@ -20,6 +20,7 @@ from app_config import JYOTISHASHA_PLAY_STORE_URL, JYOTISHASHA_APP_STORE_URL
 
 from .numbers import full_profile
 from .prompt import build_prompt, section_headings, MONTHS, WEEKDAYS, FIT_WORDS
+from .couple import COUPLE_FOCUS, COUPLE_SLUG, couple_profiles, couple_pdf_extras
 from .topics import DEFAULT_FOCUS, focus_title, month_themes, normalize_focus, order_focus
 
 NUMEROLOGY_GENERATOR = "numerology_v1"
@@ -88,7 +89,11 @@ def validate_narrative(text: str, language: str, year: int, focus: str = DEFAULT
 
 def generate_narrative(name: str, numbers: dict, language: str, executor=None, attempts: int = 2) -> str:
     executor = executor or OpenAIExecutor()
-    prompt = build_prompt(name, numbers, language)
+    if numbers.get("focus") == COUPLE_FOCUS:
+        from .couple import build_couple_prompt
+        prompt = build_couple_prompt(numbers, language)
+    else:
+        prompt = build_prompt(name, numbers, language)
     last_error = None
     for _ in range(attempts):
         text, _raw = executor.run(prompt)
@@ -125,6 +130,8 @@ def _subtitle(focus, lang: str, year: int) -> str:
 def pdf_arguments(name: str, dob: str, numbers: dict, narrative: str, language: str) -> dict:
     lang = "hi" if language == "hi" else "en"
     year = numbers["target_year"]
+    if numbers.get("focus") == COUPLE_FOCUS:
+        return _base_arguments(name, dob, narrative, lang, COUPLE_FOCUS) | couple_pdf_extras(numbers, lang)
     values = (numbers["mulank"], numbers["bhagyank"], numbers["personal_year"])
     cards = [
         {"label": label.format(year=year), "value": str(value), "detail": detail.format(year=year)}
@@ -154,11 +161,15 @@ def pdf_arguments(name: str, dob: str, numbers: dict, narrative: str, language: 
             "rows": [[MONTHS[lang][i], str(pm), month_themes(numbers.get("focus"), lang)[pm]]
                      for i, pm in enumerate(numbers["personal_months"])],
         })
+    return _base_arguments(name, dob, narrative, lang, numbers.get("focus")) | dict(
+        report_subtitle=_subtitle(numbers.get("focus"), lang, year), result_cards=cards, tables=tables)
+
+
+def _base_arguments(name, dob, narrative, lang, focus) -> dict:
     return dict(
         user_info={"name": name, "dob": dob}, summary_blocks={}, gpt_response=narrative,
-        kundali_drawing=None, used_placeholders=[], product=focus_title(numbers.get("focus"), lang),
-        report_subtitle=_subtitle(numbers.get("focus"), lang, year), language=lang, narrative_style="plain",
-        result_cards=cards, tables=tables, disclaimer=DISCLAIMER[lang],
+        kundali_drawing=None, used_placeholders=[], product=focus_title(focus, lang),
+        language=lang, narrative_style="plain", disclaimer=DISCLAIMER[lang],
         app_download={
             "heading": get_label("app_download_heading", lang),
             "benefit_text": get_label("app_download_body", lang),
@@ -203,14 +214,20 @@ def route_numerology_report_generation(order_id: int, executor=None, reports_dir
 
     try:
         language = "hi" if (order.language or "en") == "hi" else "en"
-        numbers = full_profile(order.name, order.dob)
-        numbers["dob"] = order.dob
-        numbers["focus"] = order_focus(order)
+        if order.product == COUPLE_SLUG:
+            partner = (order.partner_payload or {}).get("partner")
+            if not isinstance(partner, dict) or not partner.get("name") or not partner.get("dob"):
+                raise NumerologyReportError(f"Order {order_id}: couple report has no partner name/dob.")
+            numbers = couple_profiles(order.name, order.dob, partner)
+        else:
+            numbers = full_profile(order.name, order.dob)
+            numbers["dob"] = order.dob
+            numbers["focus"] = order_focus(order)
         narrative = generate_narrative(order.name, numbers, language, executor=executor)
         safe_name = re.sub(r"[^A-Za-z0-9]+", "_", order.name or "customer").strip("_") or "customer"
         base = reports_dir or "/home/Jyotishasha/reports"
         path = render_numerology_pdf(order.name, order.dob, numbers, narrative, language,
-                                     os.path.join(base, f"numerology_{safe_name}_{order_id}.pdf"))
+                                     os.path.join(base, f"{'couple_' if order.product == COUPLE_SLUG else ''}numerology_{safe_name}_{order_id}.pdf"))
         order.pdf_url = path
         order.report_stage = "Ready"
         db.session.commit()

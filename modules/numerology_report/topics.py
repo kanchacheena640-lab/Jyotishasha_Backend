@@ -111,6 +111,25 @@ FOCUS = {
                   "Never predict a marriage date, a specific person, divorce or that a match will fail."),
         "months": "love",
     },
+    # Rs101 Couple Numerology Report (product couple_numerology_report) only; the Rs51 product rejects it.
+    "couple": {
+        "title": {"en": "Couple Numerology Report", "hi": "दोनों की अंक ज्योतिष रिपोर्ट"},
+        "question": {"en": "how the two of you connect, talk and grow together, and how {year} looks for you both",
+                     "hi": "आप दोनों का तालमेल, बातचीत और साथ बढ़ना कैसा है, और {year} आप दोनों के लिए कैसा है"},
+        "sections": {
+            "en": ["Your Two Profiles and Lo Shu Grids", "How You Connect: Your Mulank and Bhagyank Pairs",
+                   "Communication and Everyday Strengths as a Pair", "Points of Friction and How to Handle Them",
+                   "{year} for You Both, Month by Month", "Practical Steps for the Two of You in {year}"],
+            "hi": ["आप दोनों की प्रोफ़ाइल और लो शू ग्रिड", "आपका तालमेल: मूलांक और भाग्यांक की जोड़ी",
+                   "बातचीत और जोड़ी की रोज़मर्रा की ताकतें", "टकराव के बिंदु और उन्हें कैसे संभालें",
+                   "{year} आप दोनों के लिए, महीने-दर-महीने", "{year} में आप दोनों के लिए व्यावहारिक कदम"],
+        },
+        "guide": ("The whole report is about this pair, not one person. Section 2 explains the Mulank pair and the "
+                  "Bhagyank pair using the fit words in FACTS. Sections 3-4 use what one partner's Lo Shu grid has "
+                  "that the other's lacks. Never predict a marriage date, divorce, or that the match will fail; "
+                  "never say the couple should or should not marry."),
+        "months": "love",
+    },
     "wealth": {
         "title": {"en": "Money & Wealth Numerology Report", "hi": "धन और पैसा अंक ज्योतिष रिपोर्ट"},
         "question": {"en": "how you earn, spend and save, and how {year} looks for money",
