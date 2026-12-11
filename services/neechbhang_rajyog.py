@@ -116,7 +116,8 @@ def evaluate_neechbhang(planets: List[Dict], language: str = "en") -> dict:
 
         # ✅ Rule 3: Conjunct with exalted planet
         for other in planets:
-            if other["sign"] == sign and other["name"] == exalted_lord:
+            # The planet itself is never "another" planet (e.g. Mercury rules its own exaltation sign Virgo).
+            if other["sign"] == sign and other["name"] == exalted_lord and other["name"] != name:
                 reasons.append(f"{name} is conjunct with exalted planet {other['name']} in same sign.")
                 found.append(name)
 
