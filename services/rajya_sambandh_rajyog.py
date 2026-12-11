@@ -112,9 +112,12 @@ def evaluate_rajya_sambandh_rajyog(planets: List[Dict], language: str, lagna_sig
             continue
 
         # Check sambandh with Lagna Lord or 10th Lord
-        if check_sambandh(yog_planet, lagna_planet) or check_sambandh(yog_planet, tenth_planet):
+        # A planet that also rules the 1st or 10th is not "connected" to itself.
+        with_lagna = yog_lord_name != lagna_lord and check_sambandh(yog_planet, lagna_planet)
+        with_tenth = yog_lord_name != tenth_lord and check_sambandh(yog_planet, tenth_planet)
+        if with_lagna or with_tenth:
             found = True
-            relation_with = lagna_lord if check_sambandh(yog_planet, lagna_planet) else tenth_lord
+            relation_with = lagna_lord if with_lagna else tenth_lord
             reasons.append(f"{yog_lord_name} is connected with {relation_with} via aspect or conjunction.")
 
     return {
