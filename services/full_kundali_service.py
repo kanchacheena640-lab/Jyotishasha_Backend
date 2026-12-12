@@ -205,6 +205,16 @@ def replace_house_lords(aspect_text, chart):
     return aspect_text
 
 
+def _safe_avakhada(planets, dob, tob):
+    """BC-2 -- additive avakhada block; never breaks the main payload."""
+    try:
+        from services.avakhada import build_avakhada
+        return build_avakhada(planets, dob, tob)
+    except Exception as e:  # pragma: no cover
+        print("⚠️ avakhada failed:", e)
+        return None
+
+
 def generate_life_aspects(chart_data: Dict[str, Any], houses_overview: List[Dict[str, Any]], yogas: Dict[str, Any]) -> List[Dict[str, Any]]:
     """
     Static + explainers table to show 'which houses/planets/yogas' affect each life aspect.
@@ -861,6 +871,7 @@ def generate_full_kundali_payload(form_data: Dict[str, Any]) -> Dict[str, Any]:
         "planet_overview": planet_overview,
         "houses_overview": houses_overview,
         "dasha_summary": dasha_summary,
+        "avakhada": _safe_avakhada(planets_arr, form_data.get("dob"), form_data.get("tob")),
         "transit_analysis": transit_analysis,
         "yogas": yogas,
         "gemstone_suggestion": base.get("gemstone_suggestion"),
