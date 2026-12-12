@@ -165,6 +165,9 @@ def _generate_houses_overview(lagna_sign: str, planets: List[Dict[str, Any]],
                     "degree": p.get("degree"),
                     "nakshatra": p.get("nakshatra"),
                     "pada": p.get("pada"),
+                    "longitude": p.get("longitude"),
+                    "retrograde": p.get("retrograde"),
+                    "combust": p.get("combust"),
                 } for p in present
             ],
             "summary": summary.strip(),
@@ -718,6 +721,10 @@ def generate_full_kundali_payload(form_data: Dict[str, Any]) -> Dict[str, Any]:
                 "degree": p.get("degree"),
                 "nakshatra": p.get("nakshatra"),
                 "pada": p.get("pada"),
+                # BC-1 -- additive trust fields (DMS degree, R/C markers)
+                "longitude": p.get("longitude"),
+                "retrograde": p.get("retrograde"),
+                "combust": p.get("combust"),
             }
             for p in planets_arr
             if isinstance(p.get("house"), int)
@@ -725,6 +732,9 @@ def generate_full_kundali_payload(form_data: Dict[str, Any]) -> Dict[str, Any]:
     }
 
     # ✅ inject house lords for placeholder replacement
+    _asc = next((p for p in planets_arr if str(p.get("name", "")).startswith("Ascendant")), {})
+    chart_data["ayanamsa"] = {"name": "Lahiri (Chitrapaksha)", "value": _asc.get("ayanamsa")}
+
     chart_data["lords"] = base.get("lords") or derive_house_lords(chart_data.get("ascendant"))
 
     # (optional debug)
