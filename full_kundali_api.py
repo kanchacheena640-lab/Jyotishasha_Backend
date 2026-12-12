@@ -85,6 +85,22 @@ def get_nakshatra_pada(degree):
     pada = int(((total % nak_size) / (nak_size / 4)) + 1)
     return NAKSHATRAS[nak_index], pada
 
+# BC-1 -- classical combustion orbs (degrees from the Sun). Mercury and
+# Venus use the smaller orb when retrograde.
+COMBUST_ORBS = {
+    'Moon': (12, 12), 'Mars': (17, 17), 'Mercury': (14, 12),
+    'Jupiter': (11, 11), 'Venus': (10, 8), 'Saturn': (15, 15),
+}
+
+
+def is_combust(name, longitude, sun_longitude, retrograde=False):
+    orbs = COMBUST_ORBS.get(name)
+    if not orbs:
+        return None if name in ('Rahu', 'Ketu') else False
+    diff = abs((longitude - sun_longitude + 180) % 360 - 180)
+    return diff <= (orbs[1] if retrograde else orbs[0])
+
+
 def calculate_planet_positions(dob, tob, lat, lon):
     # T3 -- dob/tob are interpreted as LOCAL CIVIL TIME AT THE
     # BIRTHPLACE (resolved from lat/lon), not IST. utc_time is
@@ -112,11 +128,14 @@ def calculate_planet_positions(dob, tob, lat, lon):
     # than relying on any import having already run) was already the
     # right fix and remains unchanged here.
     ensure_lahiri_mode()
-    FLAGS = swe.FLG_SIDEREAL | swe.FLG_SWIEPH
+    FLAGS = swe.FLG_SIDEREAL | swe.FLG_SWIEPH | swe.FLG_SPEED
 
     cusps, ascmc = swe.houses(jd_ut, float(lat), float(lon), b'P')
     tropical_lagna = ascmc[0]
-    ayanamsa = swe.get_ayanamsa(jd_ut)
+    # BC-1 -- jd_ut is Universal Time, so the *_ut variants are the
+    # correct calls (get_ayanamsa/calc expect Ephemeris Time; using them
+    # with a UT Julian day put the Moon up to ~35" off).
+    ayanamsa = swe.get_ayanamsa_ut(jd_ut)
     asc_deg = (tropical_lagna - ayanamsa) % 360
     asc_sign_index = int(asc_deg // 30)
     asc_sign = SIGNS[asc_sign_index]
@@ -137,14 +156,25 @@ def calculate_planet_positions(dob, tob, lat, lon):
     }
 
     planet_data = []
+    sun_long = swe.calc_ut(jd_ut, swe.SUN, FLAGS)[0][0]
     for name, planet in planets.items():
         if planet == 'South_Node':
-            rahu = swe.calc(jd_ut, swe.MEAN_NODE, FLAGS)[0][0]
+            rahu = swe.calc_ut(jd_ut, swe.MEAN_NODE, FLAGS)[0][0]
             degree = (rahu + 180) % 360
+            speed = None
         else:
-            degree = swe.calc(jd_ut, planet, FLAGS)[0][0]
+            xx = swe.calc_ut(jd_ut, planet, FLAGS)[0]
+            degree, speed = xx[0], xx[3]
         sign_index = int(degree // 30)
         nakshatra, pada = get_nakshatra_pada(degree)
+        # BC-1 -- additive retrograde/combust flags. Rahu/Ketu are always
+        # retrograde by convention and are never combust, so they get
+        # None (UI shows nothing for them).
+        if name in ('Rahu', 'Ketu') or speed is None:
+            retrograde = None
+        else:
+            retrograde = speed < 0
+        combust = is_combust(name, degree, sun_long, bool(retrograde))
 
         planet_data.append({
             'name': name,
@@ -160,6 +190,8 @@ def calculate_planet_positions(dob, tob, lat, lon):
             # sits within 0.01 deg of a 3deg20' Navamsa boundary. Every
             # existing field keeps its exact previous value/meaning.
             'longitude': degree % 360,
+            'retrograde': retrograde,
+            'combust': combust,
         })
 
     planet_data.append({
@@ -170,6 +202,7 @@ def calculate_planet_positions(dob, tob, lat, lon):
         'nakshatra': asc_nak,
         'pada': asc_pada,
         'longitude': asc_deg,  # SNR-2B -- additive; asc_deg is already % 360
+        'ayanamsa': ayanamsa,  # BC-1 -- additive; Lahiri value used for this chart
     })
 
     return sorted(planet_data, key=lambda x: (x['house'], x['name']))
@@ -287,9 +320,13 @@ def get_moon_longitude_lahiri(dob, tob, lat, lon):
     utc_dt = resolve_birth_utc_datetime(dob, tob, lat, lon)
     jd_ut = swe.julday(utc_dt.year, utc_dt.month, utc_dt.day,
                        utc_dt.hour + utc_dt.minute / 60.0)
-    moon_long = swe.calc_ut(jd_ut, swe.MOON)[0][0]
-    ayanamsa = swe.get_ayanamsa_ut(jd_ut)
-    return (moon_long - ayanamsa) % 360
+    # BC-1 -- same sidereal call as calculate_planet_positions(), so the
+    # Moon used for Vimshottari dasha is exactly the Moon shown in the
+    # planet table. The old tropical-minus-ayanamsa path differed by
+    # ~49" (nutation), shifting every dasha date by ~3-4 days versus
+    # standard Lahiri software.
+    moon_long = swe.calc_ut(jd_ut, swe.MOON, swe.FLG_SIDEREAL | swe.FLG_SWIEPH)[0][0]
+    return moon_long % 360
 
 def calculate_antardashas(maha_lord, maha_start, maha_years):
     antardashas = []

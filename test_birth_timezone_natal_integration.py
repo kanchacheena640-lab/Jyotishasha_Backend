@@ -151,7 +151,8 @@ ny_winter_planets = calculate_planet_positions("1990-01-15", "14:30", *NEW_YORK)
 ny_winter_moon = next(p for p in ny_winter_planets if p["name"] == "Moon")
 ny_winter_lagna = next(p for p in ny_winter_planets if "Ascendant" in p["name"])
 check("NY winter: Moon sign == Leo (captured engine value)", ny_winter_moon["sign"] == "Leo")
-check("NY winter: Moon degree == 27.66 (captured engine value)", close(ny_winter_moon["degree"], 27.66, tol=0.01))
+# BC-1: recaptured after the calc -> calc_ut (UT/ET) fix moved the Moon ~35" (27.66 -> 27.67).
+check("NY winter: Moon degree == 27.67 (captured engine value)", close(ny_winter_moon["degree"], 27.67, tol=0.01))
 check("NY winter: Lagna sign == Gemini (captured engine value)", ny_winter_lagna["sign"] == "Gemini")
 
 ny_summer_planets = calculate_planet_positions("1990-07-15", "14:30", *NEW_YORK)

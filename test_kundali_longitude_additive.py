@@ -39,8 +39,9 @@ for name, dob, tob, lat, lon in CHARTS:
     positions = calculate_planet_positions(dob, tob, lat, lon)
     by_name = {p["name"]: p for p in positions}
     check("same 10 records as before (9 grahas + Ascendant)", set(by_name) == NAMES and len(positions) == 10)
-    check("record keys == pre-existing keys + 'longitude' (nothing removed/renamed)",
-          all(set(p) == PRE_EXISTING_KEYS | {"longitude"} for p in positions))
+    # BC-1 added retrograde/combust (grahas) and ayanamsa (Ascendant), additive only.
+    check("record keys == pre-existing keys + additive keys (nothing removed/renamed)",
+          all(set(p) == PRE_EXISTING_KEYS | {"longitude"} | ({"ayanamsa"} if p["name"].startswith("Ascendant") else {"retrograde", "combust"}) for p in positions))
     check("0 <= longitude < 360", all(0 <= p["longitude"] < 360 for p in positions))
     check("sign == SIGNS[floor(longitude / 30)]", all(p["sign"] == SIGNS[int(p["longitude"] // 30)] for p in positions))
     check("degree == round(longitude % 30, 2) (rounded semantics unchanged)", all(p["degree"] == round(p["longitude"] % 30, 2) for p in positions))
