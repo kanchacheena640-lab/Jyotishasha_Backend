@@ -33,5 +33,7 @@ PRODUCT_PRICES = {
     "personalized_horoscope_2027": 99,
     # Baby Janam Kundali -- seeded at Rs499 by migration b7d2e4f9c1a3.
     "baby_janam_kundali_report": 499,
+    # Lal Kitab Kundli -- seeded at Rs199 by migration e5b8d3a1c7f2.
+    "lal_kitab_report": 199,
     # Add more here...
 }

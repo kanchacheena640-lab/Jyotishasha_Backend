@@ -124,6 +124,19 @@ from modules.payments.baby_kundali_narrative import (
     pdf_components as baby_kundali_pdf_components,
 )
 
+# Lal Kitab Kundli (Rs199) -- same pattern: deterministic Lal Kitab chart, rin and
+# upay (Aries fixed as house 1), one validated AI call, backend-built PDF tables.
+from modules.payments.lal_kitab_evidence import (
+    PRODUCT_SLUG as LAL_KITAB_SLUG,
+    build_lal_kitab_evidence,
+)
+from modules.payments.lal_kitab_narrative import (
+    build_lal_kitab_prompt,
+    disclaimer as lal_kitab_disclaimer,
+    generate_lal_kitab_narrative,
+    pdf_components as lal_kitab_pdf_components,
+)
+
 # Phase 4C -- the existing, unmodified Phase-2 ledger write path. This
 # import introduces no circular dependency: modules.activity_events.*
 # imports nothing from tasks.py.
@@ -406,6 +419,12 @@ def _generate_and_send_report_core(order_id):
                 )
                 prompt_final = build_baby_kundali_prompt(baby_evidence, baby_language)
                 used_placeholders = ["birth_chart_summary"]
+            elif product_slug == LAL_KITAB_SLUG:
+                # A missing planet raises before any AI call -> "Failed".
+                lk_language = "hi" if language == "hi" else "en"
+                lk_evidence = build_lal_kitab_evidence(kundali)
+                prompt_final = build_lal_kitab_prompt(lk_evidence, lk_language)
+                used_placeholders = ["birth_chart_summary"]
             else:
                 template_path = f"prompts/{product_slug}_{language}.txt"
                 try:
@@ -440,6 +459,11 @@ def _generate_and_send_report_core(order_id):
                 # Validated (all 9 headings, length, wording); one retry, then "Failed".
                 baby_narrative, completion = generate_baby_kundali_narrative(
                     prompt_final, baby_language, generate_report_completion,
+                )
+            elif product_slug == LAL_KITAB_SLUG:
+                # Validated (all 10 headings, length, wording); one retry, then "Failed".
+                lk_narrative, completion = generate_lal_kitab_narrative(
+                    prompt_final, lk_language, generate_report_completion,
                 )
             else:
                 completion = generate_report_completion(prompt_final)
@@ -477,6 +501,9 @@ def _generate_and_send_report_core(order_id):
                 structured_metadata_valid = True
             elif product_slug == BABY_KUNDALI_SLUG:
                 gpt_content = baby_narrative
+                structured_metadata_valid = True
+            elif product_slug == LAL_KITAB_SLUG:
+                gpt_content = lk_narrative
                 structured_metadata_valid = True
             elif product_intel.q3_enabled:
                 # Q3 Batch 0 correction #1 (LOCKED): missing/malformed
@@ -626,6 +653,8 @@ def _generate_and_send_report_core(order_id):
                 disclaimer_text = h27_report["disclaimer"]
             elif product_slug == BABY_KUNDALI_SLUG:
                 disclaimer_text = baby_kundali_disclaimer(baby_language)
+            elif product_slug == LAL_KITAB_SLUG:
+                disclaimer_text = lal_kitab_disclaimer(lk_language)
 
             # Q3 Batch 1 (visual QA correction) -- Q2.1's own LOCKED
             # closing CTA. Every paid report (not just the 4 Q3-enabled
@@ -673,10 +702,17 @@ def _generate_and_send_report_core(order_id):
             }
             rashi_number = RASHI_MAP.get(lagna_rashi) if isinstance(lagna_rashi, str) else lagna_rashi
 
-            kundali_drawing = generate_kundali_drawing(
-                planets=kundali["planets"],
-                lagna_rashi=rashi_number
-            )
+            if product_slug == LAL_KITAB_SLUG:
+                # Lal Kitab chart: Aries fixed as house 1, house = sign number.
+                kundali_drawing = generate_kundali_drawing(
+                    planets=[{"name": p["planet"], "house": p["house"]} for p in lk_evidence["placements"]],
+                    lagna_rashi=1,
+                )
+            else:
+                kundali_drawing = generate_kundali_drawing(
+                    planets=kundali["planets"],
+                    lagna_rashi=rashi_number
+                )
 
             pdf_summary_blocks = dict(summary_blocks)
             pdf_summary_blocks["birth_chart_summary"] = build_birth_chart_summary_display(
@@ -736,6 +772,8 @@ def _generate_and_send_report_core(order_id):
                 **(h27_report["pdf_kwargs"] if product_slug == HOROSCOPE_2027_SLUG else {}),
                 # Baby Janam Kundali only: cards, panchang/dasha/sanskar tables, Gand Mool + dosh notices.
                 **(baby_kundali_pdf_components(baby_evidence, baby_language) if product_slug == BABY_KUNDALI_SLUG else {}),
+                # Lal Kitab only: rin/weak/strong cards, placements + rin + upay tables, upay rule notice.
+                **(lal_kitab_pdf_components(lk_evidence, lk_language) if product_slug == LAL_KITAB_SLUG else {}),
             )
 
             # Step 7: Save + Email
