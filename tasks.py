@@ -137,6 +137,9 @@ from modules.payments.lal_kitab_narrative import (
     pdf_components as lal_kitab_pdf_components,
 )
 
+# Lal Kitab Varshphal 2027 (Rs99) -- annual chart from the varshphal table, one validated AI call.
+from modules.payments import lal_kitab_varshphal as lk_varshphal
+
 # Phase 4C -- the existing, unmodified Phase-2 ledger write path. This
 # import introduces no circular dependency: modules.activity_events.*
 # imports nothing from tasks.py.
@@ -419,6 +422,11 @@ def _generate_and_send_report_core(order_id):
                 )
                 prompt_final = build_baby_kundali_prompt(baby_evidence, baby_language)
                 used_placeholders = ["birth_chart_summary"]
+            elif product_slug == lk_varshphal.PRODUCT_SLUG:
+                lkv_language = "hi" if language == "hi" else "en"
+                lkv_evidence = lk_varshphal.build_varshphal_evidence(kundali, order["dob"])
+                prompt_final = lk_varshphal.build_varshphal_prompt(lkv_evidence, lkv_language)
+                used_placeholders = ["birth_chart_summary"]
             elif product_slug == LAL_KITAB_SLUG:
                 # A missing planet raises before any AI call -> "Failed".
                 lk_language = "hi" if language == "hi" else "en"
@@ -459,6 +467,10 @@ def _generate_and_send_report_core(order_id):
                 # Validated (all 9 headings, length, wording); one retry, then "Failed".
                 baby_narrative, completion = generate_baby_kundali_narrative(
                     prompt_final, baby_language, generate_report_completion,
+                )
+            elif product_slug == lk_varshphal.PRODUCT_SLUG:
+                lkv_narrative, completion = lk_varshphal.generate_varshphal_narrative(
+                    prompt_final, lkv_language, generate_report_completion,
                 )
             elif product_slug == LAL_KITAB_SLUG:
                 # Validated (all 10 headings, length, wording); one retry, then "Failed".
@@ -501,6 +513,9 @@ def _generate_and_send_report_core(order_id):
                 structured_metadata_valid = True
             elif product_slug == BABY_KUNDALI_SLUG:
                 gpt_content = baby_narrative
+                structured_metadata_valid = True
+            elif product_slug == lk_varshphal.PRODUCT_SLUG:
+                gpt_content = lkv_narrative
                 structured_metadata_valid = True
             elif product_slug == LAL_KITAB_SLUG:
                 gpt_content = lk_narrative
@@ -655,6 +670,8 @@ def _generate_and_send_report_core(order_id):
                 disclaimer_text = baby_kundali_disclaimer(baby_language)
             elif product_slug == LAL_KITAB_SLUG:
                 disclaimer_text = lal_kitab_disclaimer(lk_language)
+            elif product_slug == lk_varshphal.PRODUCT_SLUG:
+                disclaimer_text = lk_varshphal.disclaimer(lkv_language)
 
             # Q3 Batch 1 (visual QA correction) -- Q2.1's own LOCKED
             # closing CTA. Every paid report (not just the 4 Q3-enabled
@@ -702,7 +719,10 @@ def _generate_and_send_report_core(order_id):
             }
             rashi_number = RASHI_MAP.get(lagna_rashi) if isinstance(lagna_rashi, str) else lagna_rashi
 
-            if product_slug == LAL_KITAB_SLUG:
+            if product_slug == lk_varshphal.PRODUCT_SLUG:
+                # Varshphal 2027 chart: annual houses, Aries fixed as house 1.
+                kundali_drawing = generate_kundali_drawing(planets=lk_varshphal.chart_planets(lkv_evidence), lagna_rashi=1)
+            elif product_slug == LAL_KITAB_SLUG:
                 # Lal Kitab chart: Aries fixed as house 1, house = sign number.
                 kundali_drawing = generate_kundali_drawing(
                     planets=[{"name": p["planet"], "house": p["house"]} for p in lk_evidence["placements"]],
@@ -774,6 +794,7 @@ def _generate_and_send_report_core(order_id):
                 **(baby_kundali_pdf_components(baby_evidence, baby_language) if product_slug == BABY_KUNDALI_SLUG else {}),
                 # Lal Kitab only: rin/weak/strong cards, placements + rin + upay tables, upay rule notice.
                 **(lal_kitab_pdf_components(lk_evidence, lk_language) if product_slug == LAL_KITAB_SLUG else {}),
+                **(lk_varshphal.pdf_components(lkv_evidence, lkv_language) if product_slug == lk_varshphal.PRODUCT_SLUG else {}),
             )
 
             # Step 7: Save + Email

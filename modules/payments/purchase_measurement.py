@@ -113,6 +113,7 @@ ORIGINAL_REPORT_CATEGORIES = {
     "legal_disputes_report": "self",
     "baby_janam_kundali_report": "self",
     "lal_kitab_report": "self",
+    "lal_kitab_varshphal_2027": "self",
 }
 # Runtime safety net ONLY (never intended to be used): an original product that
 # somehow has no mapping above is still a real, PAID sale, so it is measured

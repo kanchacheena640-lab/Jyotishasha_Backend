@@ -151,6 +151,7 @@ PERSONALIZED_HOROSCOPE_2027_SLUG = "personalized_horoscope_2027"
 BABY_JANAM_KUNDALI_SLUG = "baby_janam_kundali_report"
 # Lal Kitab (standard_v1 with its own evidence): planet signs need birth time + place.
 LAL_KITAB_SLUG = "lal_kitab_report"
+LAL_KITAB_VARSHPHAL_SLUG = "lal_kitab_varshphal_2027"
 BABY_MAX_AGE_DAYS = 5 * 366
 LOVE_PREMIUM_PRIMARY_REQUIRED_FIELDS = (
     "name", "email", "dob", "tob", "pob", "latitude", "longitude",
@@ -366,7 +367,7 @@ def validate_report_order_fields(product: ReportProduct, payload: Dict[str, Any]
                 raise OrderValidationError("dob cannot be in the future.")
             if age_days > BABY_MAX_AGE_DAYS:
                 raise OrderValidationError("This report is for children up to 5 years old.")
-        if getattr(product, "report_slug", None) in (PERSONALIZED_HOROSCOPE_2027_SLUG, LAL_KITAB_SLUG):
+        if getattr(product, "report_slug", None) in (PERSONALIZED_HOROSCOPE_2027_SLUG, LAL_KITAB_SLUG, LAL_KITAB_VARSHPHAL_SLUG):
             # Lagna and Moon sign depend on the exact birth time and place:
             # reject an unusable one before payment, not after.
             _validate_tob(payload.get("tob"), "tob")
