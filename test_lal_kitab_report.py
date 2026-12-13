@@ -127,5 +127,38 @@ class PdfRenderTest(unittest.TestCase):
                     shutil.copy(out, "/tmp/lk_sample_en.pdf")
 
 
+class LockedRulesTest(unittest.TestCase):
+    """Shiksha Sharma approved these on 13-12-2026. Change only with her sign-off."""
+
+    def test_locked_rules(self):
+        from modules.payments.lal_kitab_evidence import LK_DIGNITY, PAKKA_GHAR, PLANET_UPAY
+        self.assertEqual(LK_DIGNITY["Rahu"], ([3, 6], [8, 9, 12]))
+        self.assertEqual(LK_DIGNITY["Ketu"], ([9, 12], [6, 8]))
+        self.assertEqual(PAKKA_GHAR, {"Sun": 1, "Moon": 4, "Mars": 3, "Mercury": 7, "Jupiter": 2, "Venus": 7,
+                                      "Saturn": 8, "Rahu": 12, "Ketu": 6})
+        text = " ".join(r[4][1] for r in RIN_RULES)
+        self.assertNotIn("पीपल", text)
+        self.assertNotIn("दवाइयां", text)
+        for key, _, _, _, (en, hi) in RIN_RULES:
+            if key != "ajanma":
+                self.assertIn("equal", en, key)
+                self.assertIn("बराबर", hi, key)
+        self.assertIn("दूध से धोकर", PLANET_UPAY["Rahu"][1])
+        self.assertIn("सफ़ेद गाय", PLANET_UPAY["Venus"][1])
+
+    def test_same_as_website_copy(self):
+        fe = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "jyotishasha-frontend", "lib", "lalKitab.ts")
+        if not os.path.exists(fe):
+            self.skipTest("sibling frontend checkout not present")
+        src = open(fe, encoding="utf-8").read()
+        from modules.payments.lal_kitab_evidence import PLANET_UPAY
+        for _, _, _, _, (en, hi) in RIN_RULES:
+            self.assertIn(en, src)
+            self.assertIn(hi, src)
+        for en, hi in PLANET_UPAY.values():
+            self.assertIn(en, src)
+            self.assertIn(hi, src)
+
+
 if __name__ == "__main__":
     unittest.main()

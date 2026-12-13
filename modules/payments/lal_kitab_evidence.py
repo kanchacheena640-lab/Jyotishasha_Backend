@@ -2,6 +2,7 @@
 
 Lal Kitab fixes Aries as house 1, so a planet's house = its sidereal sign number.
 Rules mirror the website tool (jyotishasha-frontend lib/lalKitab.ts); keep both in step.
+LOCKED (13-12-2026): rules and upay approved by Shiksha Sharma; test_lal_kitab_report.py pins them.
 """
 from __future__ import annotations
 
@@ -17,7 +18,7 @@ PAKKA_GHAR = {"Sun": 1, "Moon": 4, "Mars": 3, "Mercury": 7, "Jupiter": 2, "Venus
 LK_DIGNITY = {
     "Sun": ([1], [7]), "Moon": ([2], [8]), "Mars": ([10], [4]), "Mercury": ([6], [12]),
     "Jupiter": ([4], [10]), "Venus": ([12], [6]), "Saturn": ([7], [1]),
-    "Rahu": ([3, 6], [8, 9, 11]), "Ketu": ([5, 9, 12], [6, 8]),
+    "Rahu": ([3, 6], [8, 9, 12]), "Ketu": ([9, 12], [6, 8]),
 }
 
 PLANET_UPAY = {
@@ -26,37 +27,41 @@ PLANET_UPAY = {
     "Mars": ("Flow sweet batashe or revdi in running water on Tuesdays.", "मंगलवार को बहते पानी में बताशे या रेवड़ी प्रवाहित करें।"),
     "Mercury": ("Feed green fodder to a cow on Wednesdays.", "बुधवार को गाय को हरा चारा खिलाएं।"),
     "Jupiter": ("Apply a saffron (kesar) tilak and respect elders and teachers.", "केसर का तिलक लगाएं और बड़ों व गुरु का सम्मान करें।"),
-    "Venus": ("Feed a cow and keep your clothes and body clean.", "गाय को भोजन दें और कपड़े व शरीर साफ़ रखें।"),
+    "Venus": ("Feed green fodder or jowar to a white cow and keep your clothes and body clean.", "सफ़ेद गाय को हरा चारा या ज्वार खिलाएं और कपड़े व शरीर साफ़ रखें।"),
     "Saturn": ("Donate mustard oil on Saturdays and avoid alcohol.", "शनिवार को सरसों का तेल दान करें और शराब से दूर रहें।"),
-    "Rahu": ("Flow a coconut in running water and keep barley (jau) at home.", "बहते पानी में नारियल प्रवाहित करें और घर में जौ रखें।"),
+    "Rahu": ("Flow a coconut in running water, and wash barley (jau) in milk and flow it in running water.", "बहते पानी में नारियल प्रवाहित करें, और जौ को दूध से धोकर बहते पानी में बहाएं।"),
     "Ketu": ("Feed a dog and donate a black-and-white blanket.", "कुत्ते को रोटी खिलाएं और काला-सफ़ेद कंबल दान करें।"),
 }
 
 # key, (en name, hi name), planets, houses, (en upay, hi upay)
 RIN_RULES = [
     ("pitru", ("Pitru Rin (ancestral debt)", "पितृ ऋण"), ["Venus", "Mercury", "Rahu"], [2, 5, 9, 12],
-     ("Collect an equal amount of money from every blood relative and donate it together on one day; water a peepal tree.",
-      "परिवार के हर सदस्य से बराबर पैसा लेकर एक ही दिन दान करें; पीपल में जल दें।")),
+     ("Collect an equal share of money from every blood relative and, on one day, donate it at a temple or religious place (or use it in its construction).",
+      "सभी रक्त संबंधियों से बराबर हिस्सा पैसा लेकर एक ही दिन मंदिर/धर्मस्थान में दान करें (या उसके निर्माण में लगाएं)।")),
     ("swayam", ("Swayam Rin (self debt)", "स्वयं ऋण"), ["Venus", "Saturn", "Rahu", "Ketu"], [5],
-     ("Do a havan with money contributed by all family members.", "परिवार के सभी सदस्यों के पैसे से हवन कराएं।")),
+     ("Collect an equal share of money from every blood relative and do a yagya/havan with it on one day.",
+      "सभी रक्त संबंधियों से बराबर हिस्सा पैसा लेकर एक ही दिन यज्ञ/हवन कराएं।")),
     ("matru", ("Matru Rin (debt to mother)", "मातृ ऋण"), ["Ketu"], [4],
-     ("Collect silver from all blood relatives and flow it in a river on one day.",
-      "सभी रक्त संबंधियों से चांदी इकट्ठा कर एक ही दिन नदी में प्रवाहित करें।")),
+     ("Collect an equal amount of silver from every blood relative and flow it in a river on one day.",
+      "सभी रक्त संबंधियों से बराबर मात्रा में चांदी लेकर एक ही दिन बहते पानी/नदी में प्रवाहित करें।")),
     ("stri", ("Stri Rin (debt to wife/women)", "स्त्री ऋण"), ["Sun", "Moon", "Rahu"], [2, 7],
-     ("Feed 100 cows on one day with money collected from the family.", "परिवार से पैसा लेकर एक ही दिन 100 गायों को भोजन कराएं।")),
+     ("Collect an equal share of money from every blood relative and feed 100 cows on one day.",
+      "सभी रक्त संबंधियों से बराबर हिस्सा पैसा लेकर एक ही दिन 100 गायों को चारा/भोजन खिलाएं।")),
     ("sambandhi", ("Sambandhi Rin (debt to relatives)", "संबंधी ऋण"), ["Mercury", "Ketu"], [1, 8],
-     ("Collect money from the family and give free medicines to the needy.", "परिवार से पैसा लेकर ज़रूरतमंदों को मुफ़्त दवाइयां दें।")),
+     ("Collect an equal share of money from every blood relative and, on one day, give it at a temple or pilgrimage place for langar (food).",
+      "सभी रक्त संबंधियों से बराबर हिस्सा पैसा लेकर एक ही दिन मंदिर/तीर्थ स्थान पर लंगर (भोजन) के लिए दें।")),
     ("behen", ("Behen/Beti Rin (debt to sister/daughter)", "बहन/बेटी ऋण"), ["Moon"], [3, 6],
-     ("Collect yellow cowries from the family, burn them and flow the ash in a river on one day.",
-      "परिवार से पीली कौड़ियां लेकर जलाएं और राख एक ही दिन नदी में बहाएं।")),
+     ("Collect an equal number of yellow cowries from every blood relative, burn them and flow the ash in running water on the same day.",
+      "सभी रक्त संबंधियों से बराबर पीली कौड़ियां लेकर जलाएं और राख उसी दिन बहते पानी में बहाएं।")),
     ("zulm", ("Zulm Rin (debt of cruelty)", "ज़ुल्म ऋण"), ["Sun", "Moon", "Mars"], [10, 11],
-     ("Feed 100 labourers on one day with money collected from the family.", "परिवार से पैसा लेकर एक ही दिन 100 मज़दूरों को भोजन कराएं।")),
+     ("Collect an equal share of money from every blood relative and feed 100 labourers or poor people on one day.",
+      "सभी रक्त संबंधियों से बराबर हिस्सा पैसा लेकर एक ही दिन 100 मज़दूरों/गरीबों को भोजन कराएं।")),
     ("ajanma", ("Ajanma Rin (debt of the unborn)", "अजन्मा ऋण"), ["Sun", "Venus", "Mars"], [12],
-     ("Collect one coconut from each family member and flow them in a river on one day.",
-      "हर सदस्य से एक नारियल लेकर एक ही दिन नदी में प्रवाहित करें।")),
+     ("Collect one coconut from every blood relative and flow them in running water on one day.",
+      "हर रक्त संबंधी से एक-एक नारियल लेकर एक ही दिन बहते पानी में प्रवाहित करें।")),
     ("daivik", ("Daivik Rin (divine debt)", "दैविक ऋण"), ["Moon", "Mars"], [6],
-     ("Feed 100 dogs (or animals) on one day with money collected from the family.",
-      "परिवार से पैसा लेकर एक ही दिन 100 कुत्तों (या पशुओं) को भोजन कराएं।")),
+     ("Collect an equal share of money from every blood relative and feed 100 dogs on one day.",
+      "सभी रक्त संबंधियों से बराबर हिस्सा पैसा लेकर एक ही दिन 100 कुत्तों को भोजन कराएं।")),
 ]
 
 
