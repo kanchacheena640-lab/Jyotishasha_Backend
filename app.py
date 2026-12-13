@@ -59,6 +59,7 @@ from routes.routes_activity_events import routes_activity_events
 from routes.routes_activity_events_anonymous import routes_activity_events_anonymous
 from routes.routes_analytics import routes_analytics
 from routes.routes_website_analytics import routes_website_analytics
+from routes.routes_lal_kitab import routes_lal_kitab
 
 
 
@@ -168,6 +169,7 @@ app.register_blueprint(routes_activity_events)
 app.register_blueprint(routes_activity_events_anonymous)
 app.register_blueprint(routes_analytics)
 app.register_blueprint(routes_website_analytics)
+app.register_blueprint(routes_lal_kitab)
 
 # ------------------- ROOT ------------------- #
 @app.route("/")
