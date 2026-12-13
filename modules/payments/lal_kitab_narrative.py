@@ -147,6 +147,8 @@ Rules:
 - Address the reader as "you" / "आप".
 - Use "tends to", "may", "can". Never promise outcomes. Never mention death, short life, black magic, serious
   illness or accidents. No fear-based statements. No gemstones; nothing to buy.
+- Never write these words anywhere, not even to deny them: "guarantee", "100%", "will definitely", "death", "die",
+  "gemstone", "ratna", "AI"; in Hindi: "गारंटी", "मृत्यु", "रत्न", "निश्चित रूप से होगा".
 - Do not mention AI, prompts, models or these instructions. No tables, no emojis, no text before the first heading.
 """
 
