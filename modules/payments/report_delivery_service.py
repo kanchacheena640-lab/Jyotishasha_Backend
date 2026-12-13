@@ -10,6 +10,7 @@ from email_utils import send_email
 from extensions import db
 from models import Order
 from modules.reviews.review_tokens import issue_review_token, review_links_enabled
+from modules.lal_kitab.tracker_claim import attach_tracker_claim
 
 SITE_URL = "https://www.jyotishasha.com"
 
@@ -112,6 +113,10 @@ def deliver_generated_report(order_id: int, pdf_path: str, *, send_email_fn=send
     attempt_at = datetime.utcnow()
     order.email_last_attempt_at = attempt_at
     db.session.commit()
+
+    # Lal Kitab Upay: create this order's free tracker entitlement and (when enabled)
+    # append the claim-code page. Best-effort; it can never block delivery.
+    attach_tracker_claim(order, pdf_path)
 
     subject, body = delivery_message(order)
     try:
