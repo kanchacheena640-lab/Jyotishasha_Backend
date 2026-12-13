@@ -426,13 +426,15 @@ def _generate_and_send_report_core(order_id):
                 lkv_language = "hi" if language == "hi" else "en"
                 lkv_evidence = lk_varshphal.build_varshphal_evidence(kundali, order["dob"])
                 prompt_final = lk_varshphal.build_varshphal_prompt(lkv_evidence, lkv_language)
-                used_placeholders = ["birth_chart_summary"]
+                # No Vedic "Birth Chart Summary" card: its lagna-based houses contradict the Lal Kitab houses.
+                used_placeholders = []
             elif product_slug == LAL_KITAB_SLUG:
                 # A missing planet raises before any AI call -> "Failed".
                 lk_language = "hi" if language == "hi" else "en"
                 lk_evidence = build_lal_kitab_evidence(kundali)
                 prompt_final = build_lal_kitab_prompt(lk_evidence, lk_language)
-                used_placeholders = ["birth_chart_summary"]
+                # No Vedic "Birth Chart Summary" card: its lagna-based houses contradict the Lal Kitab houses.
+                used_placeholders = []
             else:
                 template_path = f"prompts/{product_slug}_{language}.txt"
                 try:

@@ -160,5 +160,16 @@ class LockedRulesTest(unittest.TestCase):
             self.assertIn(hi, src)
 
 
+class NoVedicSummaryCardTest(unittest.TestCase):
+    """The Vedic Birth Chart Summary uses lagna houses, which contradict Lal Kitab houses."""
+
+    def test_lal_kitab_branches_skip_birth_chart_summary(self):
+        src = open(os.path.join(os.path.dirname(__file__), "tasks.py"), encoding="utf-8").read()
+        for marker in ("prompt_final = build_lal_kitab_prompt(", "prompt_final = lk_varshphal.build_varshphal_prompt("):
+            branch = src.split(marker, 1)[1].split("elif product_slug", 1)[0]
+            self.assertIn("used_placeholders = []", branch)
+            self.assertNotIn('"birth_chart_summary"', branch)
+
+
 if __name__ == "__main__":
     unittest.main()
