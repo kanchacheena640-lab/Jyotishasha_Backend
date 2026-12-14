@@ -29,13 +29,13 @@ PRODUCT_PRICES = {
     "divorce_possibility_report": 51,
     "relationship_future_report": 199,
     "spouse_nature_report": 51,
-    # PH27 -- seeded at Rs99 (its live, one-time price) by migration d7a3c9e1f2b4.
-    "personalized_horoscope_2027": 99,
+    # PH27 -- seeded at Rs99 by migration d7a3c9e1f2b4; Rs199 since migration b9e2f4a7c1d6.
+    "personalized_horoscope_2027": 199,
     # Baby Janam Kundali -- seeded at Rs499 by migration b7d2e4f9c1a3.
     "baby_janam_kundali_report": 499,
     # Lal Kitab Kundli -- seeded at Rs199 by migration e5b8d3a1c7f2.
     "lal_kitab_report": 199,
-    # Lal Kitab Varshphal 2027 -- seeded at Rs99 by migration f6c9e2b4d8a1.
-    "lal_kitab_varshphal_2027": 99,
+    # Lal Kitab Varshphal 2027 -- seeded at Rs99 by migration f6c9e2b4d8a1; Rs199 since b9e2f4a7c1d6.
+    "lal_kitab_varshphal_2027": 199,
     # Add more here...
 }

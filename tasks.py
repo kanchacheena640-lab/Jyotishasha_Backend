@@ -137,7 +137,7 @@ from modules.payments.lal_kitab_narrative import (
     pdf_components as lal_kitab_pdf_components,
 )
 
-# Lal Kitab Varshphal 2027 (Rs99) -- annual chart from the varshphal table, one validated AI call.
+# Lal Kitab Varshphal 2027 (Rs199) -- annual chart from the varshphal table, one validated AI call.
 from modules.payments import lal_kitab_varshphal as lk_varshphal
 
 # Phase 4C -- the existing, unmodified Phase-2 ledger write path. This
