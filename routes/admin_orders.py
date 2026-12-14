@@ -3,6 +3,7 @@
 from flask import Blueprint, jsonify
 from extensions import db
 from models import Order
+from modules.payments.customer_orders import customer_order_filter
 from modules.payments.reconciliation_service import ReconciliationService
 
 # Bucket A -- Critical Fix #7. All three routes below are gated by
@@ -32,7 +33,7 @@ admin_orders_bp = Blueprint('admin_orders', __name__)
 @admin_orders_bp.route('/admin/api/orders', methods=['GET'])
 @admin_or_bridge_required
 def get_all_orders():
-    orders = Order.query.order_by(Order.created_at.desc()).all()
+    orders = Order.query.filter(customer_order_filter()).order_by(Order.created_at.desc()).all()
 
     data = []
     for o in orders:

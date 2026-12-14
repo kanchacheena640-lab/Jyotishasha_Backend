@@ -81,7 +81,7 @@ def make_order(**overrides):
     defaults = dict(
         name="Test Order",
         email="orders-bff-test@example.com",
-        phone="9999999999",
+        phone="9876543210",
         product="Premium Report",
         dob="1990-01-01",
         tob="10:00",
