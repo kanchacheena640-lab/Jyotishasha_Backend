@@ -72,6 +72,7 @@ from sqlalchemy import and_, case, func, literal, or_
 
 from extensions import db
 from models import Order, OrderAttribution
+from modules.payments.customer_orders import customer_order_filter
 from modules.models_processed_payments import ProcessedPayment
 from modules.payments.report_product_registry import ReportProduct
 
@@ -284,6 +285,7 @@ def _paid_orders_base_query(platform_filter: str, start_date: date, end_date: da
         .outerjoin(pp, _authoritative_claim_join_condition(pp))
         .outerjoin(OrderAttribution, OrderAttribution.order_id == Order.id)
         .filter(Order.status == "PAID")
+        .filter(customer_order_filter())
         .filter(reporting_date >= start_utc, reporting_date < end_utc)
     )
     if platform_filter == PLATFORM_WEB:
