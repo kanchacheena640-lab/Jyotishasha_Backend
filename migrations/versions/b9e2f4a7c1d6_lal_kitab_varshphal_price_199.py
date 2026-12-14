@@ -1,13 +1,12 @@
-"""Lal Kitab Varshphal 2027 + Personalized Horoscope 2027: Rs99 -> Rs199 (data only)
+"""Lal Kitab Varshphal 2027: Rs99 -> Rs199 (data only)
 
 Revision ID: b9e2f4a7c1d6
 Revises: a8d4e2c6b9f3
 Create Date: 2026-12-14
 
-Changes report_products.price for exactly two rows: lal_kitab_varshphal_2027 and
-personalized_horoscope_2027. Every other report keeps its price. Existing orders keep their own
+Changes report_products.price for exactly one row: lal_kitab_varshphal_2027. Every other report keeps its price. Existing orders keep their own
 Order.amount_paise snapshot, so paid and pending orders are unaffected.
-Guarded: refuses unless both rows exist, each at Rs99 (upgrade) or Rs199 (downgrade).
+Guarded: refuses unless the row exists, at Rs99 (upgrade) or Rs199 (downgrade).
 """
 from alembic import op
 import sqlalchemy as sa
@@ -17,7 +16,7 @@ down_revision = "a8d4e2c6b9f3"
 branch_labels = None
 depends_on = None
 
-SLUGS = ("lal_kitab_varshphal_2027", "personalized_horoscope_2027")
+SLUGS = ("lal_kitab_varshphal_2027",)
 
 
 def _switch(old_price: int, new_price: int) -> None:
