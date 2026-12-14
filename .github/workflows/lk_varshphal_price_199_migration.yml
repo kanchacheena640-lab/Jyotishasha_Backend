@@ -1,0 +1,144 @@
+name: Production Lal Kitab Varshphal Price Rs199 Migration (ONE-TIME)
+
+# Manual, one-time runner: a8d4e2c6b9f3 -> b9e2f4a7c1d6 (data only: report_products.price of
+# lal_kitab_varshphal_2027 Rs99 -> Rs199). No other row changes. Modelled on ph27_product_migration.yml;
+# fails closed at every gate. Never prints DATABASE_URL or user rows.
+
+on:
+  workflow_dispatch:
+    inputs:
+      target_revision:
+        description: 'Type exactly b9e2f4a7c1d6'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: production-lk-varshphal-price-migration
+  cancel-in-progress: false
+
+env:
+  EXPECTED_DATABASE: jyotishasha
+  EXPECTED_STARTING_REVISION: a8d4e2c6b9f3
+  EXPECTED_TARGET_REVISION: b9e2f4a7c1d6
+
+jobs:
+  migrate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Gate -- exact target
+        run: |
+          set -euo pipefail
+          if [ "${{ inputs.target_revision }}" != "$EXPECTED_TARGET_REVISION" ]; then
+            echo "REFUSING: target_revision must be exactly $EXPECTED_TARGET_REVISION."; exit 1
+          fi
+
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11.9"
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Gate -- single Alembic head is the target, parent is the start
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import os, sys
+          from alembic.script import ScriptDirectory
+          target = os.environ["EXPECTED_TARGET_REVISION"]; start = os.environ["EXPECTED_STARTING_REVISION"]
+          script = ScriptDirectory("migrations")
+          heads = list(script.get_heads())
+          if heads != [target]:
+              print(f"REFUSING: repository heads are {heads!r}"); sys.exit(1)
+          if script.get_revision(target).down_revision != start:
+              print("REFUSING: unexpected parent"); sys.exit(1)
+          print("PASS: head and parent.")
+          PY
+
+      - name: Preflight (read-only)
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          PGOPTIONS: "-c lock_timeout=5s -c statement_timeout=60s"
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import hashlib, os, sys, psycopg2
+          def fail(m):
+              print("REFUSING: " + m); sys.exit(1)
+          conn = psycopg2.connect(os.environ["DATABASE_URL"], connect_timeout=15)
+          conn.set_session(readonly=True)
+          cur = conn.cursor()
+          cur.execute("SELECT current_database()")
+          if cur.fetchone()[0] != os.environ["EXPECTED_DATABASE"]: fail("wrong database")
+          cur.execute("SELECT version_num FROM public.alembic_version")
+          revs = sorted(r[0] for r in cur.fetchall())
+          if revs != [os.environ["EXPECTED_STARTING_REVISION"]]: fail(f"production revision is {revs!r}")
+          cur.execute("SELECT price FROM public.report_products WHERE report_slug = 'lal_kitab_varshphal_2027'")
+          rows = cur.fetchall()
+          if rows != [(99,)]: fail(f"lal_kitab_varshphal_2027 price is {rows!r}, expected 99")
+          cur.execute("SELECT count(*), string_agg(report_slug || ':' || price, '|' ORDER BY report_slug) FROM public.report_products WHERE report_slug <> 'lal_kitab_varshphal_2027'")
+          n, s = cur.fetchone()
+          with open(os.environ["GITHUB_ENV"], "a") as env:
+              env.write(f"FP={hashlib.sha256((s or '').encode()).hexdigest()}\nFPN={n}\n")
+          cur.execute("SELECT report_slug, price FROM public.report_products ORDER BY report_slug")
+          print("CATALOGUE BEFORE:", cur.fetchall())
+          print("PASS: preflight.")
+          PY
+
+      - name: Apply ONLY b9e2f4a7c1d6
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          ACTIVITY_EVENTS_ENVIRONMENT: production
+          PGOPTIONS: "-c lock_timeout=5s -c statement_timeout=60s"
+          OPENAI_API_KEY: "sk-migration-only-unused"
+          RAZORPAY_KEY_ID: "migration-only-unused"
+          RAZORPAY_KEY_SECRET: "migration-only-unused"
+        run: |
+          set -euo pipefail
+          FCM_SERVICE_ACCOUNT_JSON="$(python - <<'PY'
+          import json
+          from cryptography.hazmat.primitives import serialization
+          from cryptography.hazmat.primitives.asymmetric import rsa
+          key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+          pem = key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()).decode()
+          print(json.dumps({"type": "service_account", "project_id": "migration-only-unused", "private_key_id": "migration-only-unused", "private_key": pem, "client_email": "migration-only-unused@migration-only-unused.iam.gserviceaccount.com", "client_id": "000000000000000000000", "auth_uri": "https://accounts.google.com/o/oauth2/auth", "token_uri": "https://oauth2.googleapis.com/token"}))
+          PY
+          )"
+          export FCM_SERVICE_ACCOUNT_JSON
+          python -m flask --app app db current > current_before.txt 2>/dev/null || { echo "REFUSING: flask db current failed (output withheld)"; exit 1; }
+          BEFORE="$(grep -oE '\b[0-9a-f]{12}\b' current_before.txt | sort -u || true)"
+          if [ "$BEFORE" != "$EXPECTED_STARTING_REVISION" ]; then echo "REFUSING: app engine reports '${BEFORE:-<none>}'"; exit 1; fi
+          python -m flask --app app db upgrade "$EXPECTED_TARGET_REVISION" > upgrade.txt 2>&1 || { echo "UPGRADE FAILED (output withheld); transaction rolled back."; exit 1; }
+          grep -E "Running upgrade [0-9a-f]{12} -> [0-9a-f]{12}" upgrade.txt || true
+
+      - name: Verify
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import hashlib, os, sys, psycopg2
+          def fail(m):
+              print("VERIFICATION FAILED: " + m); sys.exit(1)
+          conn = psycopg2.connect(os.environ["DATABASE_URL"], connect_timeout=15)
+          conn.set_session(readonly=True)
+          cur = conn.cursor()
+          cur.execute("SELECT version_num FROM public.alembic_version")
+          revs = sorted(r[0] for r in cur.fetchall())
+          if revs != [os.environ["EXPECTED_TARGET_REVISION"]]: fail(f"revision {revs!r}")
+          cur.execute("SELECT price FROM public.report_products WHERE report_slug = 'lal_kitab_varshphal_2027'")
+          if cur.fetchall() != [(199,)]: fail("varshphal price is not 199")
+          cur.execute("SELECT count(*), string_agg(report_slug || ':' || price, '|' ORDER BY report_slug) FROM public.report_products WHERE report_slug <> 'lal_kitab_varshphal_2027'")
+          n, s = cur.fetchone()
+          if str(n) != os.environ.get("FPN") or hashlib.sha256((s or "").encode()).hexdigest() != os.environ.get("FP"):
+              fail("other catalogue rows changed")
+          cur.execute("SELECT report_slug, price FROM public.report_products ORDER BY report_slug")
+          print("CATALOGUE AFTER:", cur.fetchall())
+          print("PASS: varshphal is Rs199; every other catalogue row unchanged.")
+          PY
