@@ -20,7 +20,6 @@ OPERATOR_ACTIONS = {
     "DELIVERY_PERMANENT_FAILURE": "Check recipient or SMTP configuration; then retry delivery.",
     "UNKNOWN_STATE": "Inspect this order's state before any retry.",
     "RECOVERY_EXHAUSTED": "Inspect the order and retry manually after correcting the cause.",
-    "RECOVERY_DISPATCH_ERROR": "Check the recovery worker logs and correct the dependency.",
 }
 
 
@@ -66,7 +65,8 @@ def _claim(db, sql, order_id, phase, now):
             SET attempts = report_recovery_state.attempts + 1,
                 last_attempt_at = EXCLUDED.last_attempt_at
         WHERE report_recovery_state.attempts < :max_attempts
-          AND report_recovery_state.last_attempt_at <= :cutoff
+          AND (report_recovery_state.last_attempt_at IS NULL
+               OR report_recovery_state.last_attempt_at <= :cutoff)
         RETURNING attempts
     """), dict(id=order_id, phase=phase, now=now, max_attempts=MAX_ATTEMPTS,
                 cutoff=now - RETRY_DELAY)).scalar_one_or_none()
@@ -95,6 +95,9 @@ def recover_paid_reports(since, *, apply=False, limit=50, emit=None):
     from sqlalchemy import text
     from extensions import db
     from modules.payments.reconciliation_service import ReconciliationService
+    from modules.payments.report_generation_dispatcher import (
+        ReportGenerationDispatcher, ReportGenerationDispatchStatus,
+    )
 
     emit = emit or (lambda data: print(json.dumps(data), flush=True))
     now = datetime.now(timezone.utc).replace(tzinfo=None)
@@ -116,7 +119,8 @@ def recover_paid_reports(since, *, apply=False, limit=50, emit=None):
         ORDER BY p.paid_at DESC
     """), {"since": since, "ready_before": now - RETRY_DELAY}).all()
 
-    service = ReconciliationService()
+    dispatcher = ReportGenerationDispatcher()
+    service = ReconciliationService(dispatcher)
     selected = 0
     for order in rows:
         decision = decide(order, now)
@@ -147,8 +151,8 @@ def recover_paid_reports(since, *, apply=False, limit=50, emit=None):
         selected += 1
         try:
             if action == "DISPATCH":
-                outcome = service._dispatcher.dispatch_if_pending(order.id)
-                success = outcome.status.name == "DISPATCHED"
+                outcome = dispatcher.dispatch_if_pending(order.id)
+                success = outcome.status == ReportGenerationDispatchStatus.DISPATCHED
             elif action == "RESUME":
                 success = service.resume(order.id).resumed
             else:
