@@ -1,5 +1,6 @@
 import smtplib
 import unittest
+from unittest.mock import patch
 from datetime import datetime, timedelta
 from types import SimpleNamespace
 
@@ -48,6 +49,37 @@ class TestPaidReportRecoveryPolicy(unittest.TestCase):
                          ("SENDING", "SMTP_ACCEPTANCE_UNKNOWN"))
         self.assertEqual(_safe_delivery_failure(FileNotFoundError()),
                          ("FAILED", "ARTIFACT_UNAVAILABLE"))
+
+ 
+class TestMalformedHoroscopeRecovery(unittest.TestCase):
+    def test_b_retries_once_without_repeating_valid_a(self):
+        from modules.payments import horoscope_2027_narrative as report
+
+        def completion(raw):
+            return report.ReportAICompletion(
+                content=raw, model="mock", input_tokens=1, output_tokens=2,
+                total_tokens=3, duration_seconds=1,
+            )
+
+        sequence = iter([completion("A"), completion("invalid"), completion("B")])
+        calls = []
+
+        def generate(prompt):
+            calls.append(prompt)
+            return next(sequence)
+
+        def validate(part, raw, evidence, language):
+            if raw == "invalid":
+                raise report.ReportMetadataError("Extra data")
+            return {part: raw}
+
+        with patch.object(report, "validate_part", side_effect=validate), patch.dict(report.MIN_TOTAL_WORDS, {"en": 0}):
+            sections, total = report.generate_horoscope_2027_sections(("A", "B"), {}, "en", generate)
+        self.assertEqual(sections, {"A": "A", "B": "B"})
+        self.assertEqual(len(calls), 3)
+        self.assertEqual(calls[:2], ["A", "B"])
+        self.assertTrue(calls[2].startswith("B"))
+        self.assertEqual(total.total_tokens, 9)
 
 
 if __name__ == "__main__":
