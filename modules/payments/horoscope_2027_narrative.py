@@ -688,9 +688,21 @@ def generate_horoscope_2027_sections(prompts: Tuple[str, str], evidence: dict, l
     language = _lang(language)
     completions, sections = [], {}
     for part, prompt in zip(("A", "B"), prompts):
-        completion = completion_fn(prompt)
-        completions.append(completion)
-        sections.update(validate_part(part, completion.content, evidence, language))
+        # Regenerate only the invalid part once. Do not reuse malformed content,
+        # relax validation, or repeat the already validated part.
+        for attempt in range(2):
+            request = prompt
+            if attempt:
+                request += "\n\nReturn exactly one valid JSON object. No markdown or commentary."
+            completion = completion_fn(request)
+            completions.append(completion)
+            try:
+                validated = validate_part(part, completion.content, evidence, language)
+                break
+            except ReportMetadataError:
+                if attempt == 1:
+                    raise
+        sections.update(validated)
     total_words = total_word_count(sections)
     if total_words < MIN_TOTAL_WORDS[language]:
         raise ReportMetadataError(
