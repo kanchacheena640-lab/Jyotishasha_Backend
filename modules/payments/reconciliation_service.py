@@ -364,13 +364,14 @@ class ReconciliationService:
             order_id=order_id, resumed=True, decision=decision, task_id=dispatch.task_id,
         )
 
-    def retry_delivery(self, order_id: int) -> ReconciliationResumeResult:
+    def retry_delivery(self, order_id: int, *, allow_not_attempted: bool = False) -> ReconciliationResumeResult:
         """Retry a FAILED paid-report delivery without creating business rows.
 
         A usable temporary PDF takes the email-only path. If it has vanished,
         the existing atomic Ready -> Processing regeneration path recreates it.
         FAILED -> SENDING is the concurrency claim for the email-only decision.
         """
+        allowed_statuses = ("FAILED", "NOT_ATTEMPTED") if allow_not_attempted else ("FAILED",)
         order = Order.query.get(order_id)
         if order is None:
             return ReconciliationResumeResult(
@@ -380,7 +381,7 @@ class ReconciliationService:
             order.payment_status != "PAID"
             or order.status != "PAID"
             or order.report_stage != "Ready"
-            or order.email_status != "FAILED"
+            or order.email_status not in allowed_statuses
         ):
             decision = ReconciliationDecision(
                 order_id=order_id,
@@ -390,7 +391,7 @@ class ReconciliationService:
             )
             return ReconciliationResumeResult(order_id=order_id, resumed=False, decision=decision)
 
-        if not self._try_acquire_delivery_ownership(order_id):
+        if not self._try_acquire_delivery_ownership(order_id, order.email_status):
             decision = ReconciliationDecision(
                 order_id=order_id,
                 report_stage="Ready",
@@ -403,7 +404,7 @@ class ReconciliationService:
         pdf_path = claimed.pdf_url if claimed is not None else None
         if pdf_artifact_is_usable(pdf_path):
             try:
-                deliver_generated_report(order_id, pdf_path)
+                deliver_generated_report(order_id, pdf_path, already_claimed=True)
             except Exception as exc:
                 decision = ReconciliationDecision(
                     order_id=order_id,
@@ -504,13 +505,13 @@ class ReconciliationService:
         db.session.commit()
         return rows_updated == 1
 
-    def _try_acquire_delivery_ownership(self, order_id: int) -> bool:
+    def _try_acquire_delivery_ownership(self, order_id: int, expected_email_status: str = "FAILED") -> bool:
         rows_updated = Order.query.filter_by(
             id=order_id,
             payment_status="PAID",
             status="PAID",
             report_stage="Ready",
-            email_status="FAILED",
+            email_status=expected_email_status,
         ).update(
             {"email_status": "SENDING", "email_last_attempt_at": datetime.utcnow()},
             synchronize_session=False,
