@@ -1,4 +1,4 @@
-"""Lal Kitab Varshphal 2027 report (Rs99): deterministic annual chart, prompt, validation, PDF parts.
+"""Lal Kitab Varshphal 2027 report (Rs199): deterministic annual chart, prompt, validation, PDF parts.
 
 The varshphal table was supplied by suvi on 13-12-2026 (12-year cycle; age N uses row
 ((N-1) % 12) + 1). Row 12 as supplied repeated 10 and missed 7; natal khana 8 was set to 7 so

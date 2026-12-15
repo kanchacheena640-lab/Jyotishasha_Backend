@@ -35,7 +35,7 @@ PRODUCT_PRICES = {
     "baby_janam_kundali_report": 499,
     # Lal Kitab Kundli -- seeded at Rs199 by migration e5b8d3a1c7f2.
     "lal_kitab_report": 199,
-    # Lal Kitab Varshphal 2027 -- seeded at Rs99 by migration f6c9e2b4d8a1.
-    "lal_kitab_varshphal_2027": 99,
+    # Lal Kitab Varshphal 2027 -- seeded at Rs99 by migration f6c9e2b4d8a1; Rs199 since b9e2f4a7c1d6.
+    "lal_kitab_varshphal_2027": 199,
     # Add more here...
 }

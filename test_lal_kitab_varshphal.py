@@ -63,7 +63,7 @@ class EvidenceTest(unittest.TestCase):
 
 class WiringTest(unittest.TestCase):
     def test_price_order_tasks_migration(self):
-        self.assertEqual(PRODUCT_PRICES["lal_kitab_varshphal_2027"], 99)
+        self.assertEqual(PRODUCT_PRICES["lal_kitab_varshphal_2027"], 199)  # Rs199 since migration b9e2f4a7c1d6
         product = SimpleNamespace(report_slug="lal_kitab_varshphal_2027", generator="standard_v1", active=True)
         validate_report_order_fields(product, {"name": "A", "email": "a@example.com", "phone": "9999999999",
                                                "dob": "1990-05-10", "tob": "10:30", "pob": "Delhi",
