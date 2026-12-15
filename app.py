@@ -568,7 +568,11 @@ def create_razorpay_order():
     # to Razorpay notes (see modules/payments/order_attribution.py); the
     # existing campaign_context/notes path below is unchanged.
     from modules.payments.order_attribution import record_order_attribution
-    record_order_attribution(order.id, data.get("attribution"))
+    record_order_attribution(order.id, data.get("attribution"), client={
+        # Render's proxy puts the real client first in X-Forwarded-For.
+        "ip": request.headers.get("X-Forwarded-For") or request.remote_addr,
+        "user_agent": request.headers.get("User-Agent"),
+    })
 
     try:
         # Section B.5 -- safe reconciliation metadata ONLY. Deliberately

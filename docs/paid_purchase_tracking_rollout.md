@@ -43,3 +43,19 @@ A database migration adds only the outbox and an installation-time history floor
 * Acceptance: a payment with the tab closed yields one purchase per eligible configured
   destination; a normal browser plus server event still counts once. Check two real
   sandbox flows and an opt-out flow; never replay #408 or #413.
+
+## Meta Conversions API (modules/payments/meta_capi.py)
+
+Server `Purchase` per paid Razorpay report order, `event_id = ord_<order id>` (the browser's
+`transaction_id`). The GTM Meta Purchase tag must use the same value as its Event ID so Meta
+deduplicates browser + server into one purchase.
+
+* Sent right after the FINALIZED payment commit (background thread), plus
+  `python -m modules.payments.meta_capi --retry` for failed/missed sends (max 5 attempts, 7 days).
+* Off unless `META_CAPI_ENABLED=true`, `META_PIXEL_ID`, `META_CAPI_ACCESS_TOKEN` and
+  `META_CAPI_GO_LIVE_UTC` (ISO time with offset; nothing paid before it is ever sent) are set.
+  Optional: `META_CAPI_TEST_EVENT_CODE` (Events Manager "Test events"), `META_GRAPH_API_VERSION`.
+* Match keys: hashed email/phone/country; `_fbc`/`_fbp`, client IP and user agent are captured at
+  checkout and stored on `order_attributions` only when advertising identifiers are allowed (same
+  rule as the browser: explicit choice wins; no choice is allowed only under NORMAL/US_PRIVACY).
+  Orders without that consent are recorded as `skipped` in `meta_capi_deliveries`, never sent.

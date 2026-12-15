@@ -69,6 +69,12 @@ CLICK_ID_FIELDS = ("gclid", "gbraid", "wbraid", "fbclid")
 SIGNAL_FIELDS = TEXT_FIELDS + CLICK_ID_FIELDS
 
 _CLICK_ID_RE = re.compile(r"^[A-Za-z0-9_\-.]{1,256}$")
+# Meta browser cookies: _fbp = fb.<subdomain>.<creation ms>.<random>,
+# _fbc = fb.<subdomain>.<creation ms>.<fbclid>. Kept verbatim (Meta rejects
+# a modified fbc), so anything off-format is dropped, never repaired.
+_FBP_RE = re.compile(r"^fb\.[0-9]\.[0-9]{10,16}\.[0-9]{1,30}$")
+_FBC_RE = re.compile(r"^fb\.[0-9]\.[0-9]{10,16}\.[A-Za-z0-9_\-.]{1,480}$")
+MAX_USER_AGENT_LENGTH = 512
 _CONTROL_RE = re.compile(r"[\x00-\x1f\x7f]")
 
 
@@ -130,6 +136,57 @@ def _clean_touch(raw: Any) -> Dict[str, str]:
     return touch
 
 
+def advertising_identifiers_allowed(policy: Optional[str], advertising: Optional[bool]) -> bool:
+    """Same rule as the browser (lib/adAttribution.ts
+    isAdvertisingIdentifierStorageAllowed): an explicit choice always wins;
+    with no choice, identifiers are allowed only where no consent gate
+    applies (NORMAL / US_PRIVACY). EUROPE_CONSENT or an unknown policy
+    without an explicit yes is a no."""
+    if advertising is True:
+        return True
+    if advertising is False:
+        return False
+    return policy in ("NORMAL", "US_PRIVACY")
+
+
+def _clean_ip(value: Any) -> Optional[str]:
+    if not isinstance(value, str):
+        return None
+    first = value.split(",", 1)[0].strip()
+    try:
+        import ipaddress
+        return str(ipaddress.ip_address(first))
+    except ValueError:
+        return None
+
+
+def _clean_user_agent(value: Any) -> Optional[str]:
+    if not isinstance(value, str):
+        return None
+    cleaned = _CONTROL_RE.sub("", value).strip()
+    return cleaned[:MAX_USER_AGENT_LENGTH] or None
+
+
+def sanitize_meta_match_keys(raw: Any, client: Any, *, policy: Optional[str],
+                             advertising: Optional[bool]) -> Dict[str, Optional[str]]:
+    """Pure. fbp/fbc from the browser's `meta_browser` object and the
+    request's own client IP / user agent -- all None unless advertising
+    identifiers are allowed for this buyer."""
+    empty = {"fbp": None, "fbc": None, "client_ip_address": None, "client_user_agent": None}
+    if not advertising_identifiers_allowed(policy, advertising):
+        return empty
+    meta = raw.get("meta_browser") if isinstance(raw, dict) and isinstance(raw.get("meta_browser"), dict) else {}
+    fbp = meta.get("fbp") if isinstance(meta.get("fbp"), str) and _FBP_RE.match(meta.get("fbp").strip()) else None
+    fbc = meta.get("fbc") if isinstance(meta.get("fbc"), str) and _FBC_RE.match(meta.get("fbc").strip()) else None
+    client = client if isinstance(client, dict) else {}
+    return {
+        "fbp": fbp.strip() if fbp else None,
+        "fbc": fbc.strip() if fbc else None,
+        "client_ip_address": _clean_ip(client.get("ip")),
+        "client_user_agent": _clean_user_agent(client.get("user_agent")),
+    }
+
+
 def _has_signal(touch: Dict[str, str]) -> bool:
     return any(k in touch for k in SIGNAL_FIELDS)
 
@@ -168,13 +225,18 @@ def sanitize_order_attribution(raw: Any) -> Optional[Dict[str, Any]]:
     return values
 
 
-def record_order_attribution(order_id: int, raw: Any) -> Optional[OrderAttribution]:
+def record_order_attribution(order_id: int, raw: Any, client: Any = None) -> Optional[OrderAttribution]:
     """Persist attribution for an already-committed internal Order.
+    `client` = {"ip": ..., "user_agent": ...} from the order-creation
+    request itself (used only as Meta match keys, consent permitting).
     Never raises; returns the row, or None if nothing was persisted."""
     try:
         values = sanitize_order_attribution(raw)
         if values is None:
             return None
+        values.update(sanitize_meta_match_keys(
+            raw, client, policy=values.get("consent_geo_policy"), advertising=values.get("consent_advertising"),
+        ))
         existing = OrderAttribution.query.filter_by(order_id=order_id).first()
         if existing is not None:
             return existing

@@ -401,6 +401,10 @@ class PaymentFinalizationService:
             request, order_id=order_id, product_slug=product_slug, amount_paise=amount_paise,
             correlation_id=log_ctx.get("correlation_id"),
         )
+        # Meta Conversions API Purchase (event_id ord_<id>, deduped against
+        # the browser pixel). Background thread, env-gated, never raises.
+        from modules.payments.meta_capi import send_purchase_in_background
+        send_purchase_in_background(order_id)
         return ReportPaymentFinalizationResult(
             status=ReportPaymentFinalizationStatus.FINALIZED, order_id=order.id,
             message="Payment finalized; Order is now PAID.",

@@ -157,10 +157,35 @@ class OrderAttribution(db.Model):
     consent_analytics = db.Column(db.Boolean, nullable=True)
     consent_advertising = db.Column(db.Boolean, nullable=True)
 
+    # Meta Conversions API match keys (migration b3d9e7f1a2c4). Stored only
+    # when advertising consent allows it; never sent anywhere but Meta.
+    fbp = db.Column(db.String(256), nullable=True)
+    fbc = db.Column(db.String(512), nullable=True)
+    client_ip_address = db.Column(db.String(64), nullable=True)
+    client_user_agent = db.Column(db.String(512), nullable=True)
+
     created_at = db.Column(db.DateTime(timezone=True), nullable=False, server_default=db.func.now())
     updated_at = db.Column(
         db.DateTime(timezone=True), nullable=False, server_default=db.func.now(), onupdate=db.func.now()
     )
+
+
+class MetaCapiDelivery(db.Model):
+    """Durable record of the server-side Meta Purchase for one paid Order
+    (modules/payments/meta_capi.py). event_id = "ord_<order_id>", the same
+    id the browser pixel uses, so Meta counts the purchase once."""
+    __tablename__ = "meta_capi_deliveries"
+
+    order_id = db.Column(db.Integer, db.ForeignKey("orders.id", ondelete="CASCADE"), primary_key=True)
+    event_id = db.Column(db.String(40), nullable=False, unique=True)
+    status = db.Column(db.String(20), nullable=False)  # sent | failed | skipped
+    attempts = db.Column(db.Integer, nullable=False, default=0, server_default="0")
+    last_http_status = db.Column(db.Integer, nullable=True)
+    last_error = db.Column(db.String(200), nullable=True)
+    events_received = db.Column(db.Integer, nullable=True)
+    first_attempt_at = db.Column(db.DateTime, nullable=True)
+    last_attempt_at = db.Column(db.DateTime, nullable=True)
+    sent_at = db.Column(db.DateTime, nullable=True)
 
 
 class AstroEvent(db.Model):
