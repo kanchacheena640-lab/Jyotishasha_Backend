@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import re
+import smtplib
 from datetime import datetime
 
 from email_utils import send_email
@@ -99,35 +100,58 @@ def delivery_message(order: Order) -> tuple[str, str]:
     )
 
 
-def deliver_generated_report(order_id: int, pdf_path: str, *, send_email_fn=send_email) -> None:
-    """Send one generated PDF and durably record the actual SMTP outcome.
+def _safe_delivery_failure(exc: Exception) -> tuple[str, str]:
+    """Classify only failures whose outcome is known, without storing PII."""
+    if isinstance(exc, (FileNotFoundError, PermissionError)):
+        return "FAILED", "ARTIFACT_UNAVAILABLE"
+    if isinstance(exc, smtplib.SMTPRecipientsRefused):
+        codes = [value[0] for value in exc.recipients.values()]
+        if codes and all(400 <= code < 500 for code in codes):
+            return "FAILED", "SMTP_TEMPORARY_REJECTION"
+        return "FAILED", "SMTP_RECIPIENT_REJECTED"
+    if isinstance(exc, (smtplib.SMTPAuthenticationError, smtplib.SMTPSenderRefused)):
+        return "FAILED", "SMTP_CONFIGURATION_REJECTED"
+    if isinstance(exc, smtplib.SMTPResponseException):
+        if 400 <= exc.smtp_code < 500:
+            return "FAILED", "SMTP_TEMPORARY_REJECTION"
+        return "FAILED", "SMTP_PERMANENT_REJECTION"
+    return "SENDING", "SMTP_ACCEPTANCE_UNKNOWN"
 
-    The file is temporary. On success the database pointer is cleared before
-    best-effort cleanup, so a Ready/SENT order never advertises a dead path.
-    On failure the path is retained when present, allowing an email-only retry.
-    """
+
+def deliver_generated_report(
+    order_id: int, pdf_path: str, *, send_email_fn=send_email, already_claimed: bool = False
+) -> bool:
+    """Record a database claim before SMTP; SENT means relay acceptance only."""
     order = Order.query.get(order_id)
     if order is None:
         raise RuntimeError(f"Order {order_id} not found during report delivery")
 
     attempt_at = datetime.utcnow()
-    order.email_last_attempt_at = attempt_at
+    status_filter = ("SENDING",) if already_claimed else ("NOT_ATTEMPTED", "FAILED")
+    claimed = Order.query.filter(
+        Order.id == order_id,
+        Order.report_stage == "Ready",
+        Order.email_status.in_(status_filter),
+    ).update(
+        {"email_status": "SENDING", "email_last_attempt_at": attempt_at,
+         "email_error": None},
+        synchronize_session=False,
+    )
     db.session.commit()
+    if not claimed:
+        return False
+    order = Order.query.get(order_id)
 
-    # Lal Kitab Upay: create this order's free tracker entitlement and (when enabled)
-    # append the claim-code page. Best-effort; it can never block delivery.
-    attach_tracker_claim(order, pdf_path)
-
-    subject, body = delivery_message(order)
     try:
+        attach_tracker_claim(order, pdf_path)
+        subject, body = delivery_message(order)
         send_email_fn(order.email, subject, body, pdf_path, attachment_filename=attachment_filename(order))
     except Exception as exc:
         db.session.rollback()
         failed_order = Order.query.get(order_id)
         if failed_order is not None:
-            failed_order.email_status = "FAILED"
+            failed_order.email_status, failed_order.email_error = _safe_delivery_failure(exc)
             failed_order.email_last_attempt_at = attempt_at
-            failed_order.email_error = str(exc)[:500]
             db.session.commit()
         raise
 
@@ -150,3 +174,4 @@ def deliver_generated_report(order_id: int, pdf_path: str, *, send_email_fn=send
         # Delivery is already confirmed and the DB no longer advertises this
         # temporary path. A cleanup failure must not falsify delivery state.
         pass
+    return True
