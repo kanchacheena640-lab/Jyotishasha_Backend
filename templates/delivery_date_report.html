@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="{{ lang }}">
+<head>
+<meta charset="utf-8">
+<style>
+  @font-face { font-family: 'Mukta'; src: url('file://{{ fonts }}/Mukta-500.ttf'); font-weight: 400; }
+  @font-face { font-family: 'Mukta'; src: url('file://{{ fonts }}/Mukta-800.ttf'); font-weight: 700; }
+  @page {
+    size: A4; margin: 16mm 14mm 16mm 14mm;
+    @top-center { content: "{% if is_sample %}{{ t.sample }} · {% endif %}jyotishasha.com"; font-family: Mukta; font-size: 8.5pt; color: {% if is_sample %}#b91c1c{% else %}#9a8f7d{% endif %}; }
+    @bottom-center { content: "{{ t.page }} " counter(page); font-family: Mukta; font-size: 8pt; color: #9a8f7d; }
+  }
+  body { font-family: Mukta, sans-serif; font-size: 10.5pt; color: #2b2620; line-height: 1.45; }
+  h1 { font-size: 21pt; line-height: 1.15; margin: 0 0 2mm; color: #5b2a86; font-weight: 700; }
+  h2 { font-size: 14pt; color: #5b2a86; margin: 6mm 0 3mm; font-weight: 700; border-bottom: 1.5px solid #e8b96b; padding-bottom: 1mm; }
+  .sub { color: #8a5a00; font-size: 11pt; margin-bottom: 5mm; }
+  .brand { font-weight: 700; color: #8a5a00; letter-spacing: .5px; font-size: 10pt; }
+  .box { background: #fdf3e7; border: 1px solid #efe3d3; border-radius: 8px; padding: 3mm 4mm; margin-bottom: 4mm; }
+  .grid2 { width: 100%; border-collapse: collapse; }
+  .grid2 td { padding: .6mm 2mm .6mm 0; vertical-align: top; }
+  .k { color: #7a6e5c; width: 36mm; }
+  .summary { font-weight: 700; color: #1f6f3f; margin-top: 2mm; }
+  ul { margin: 1mm 0 0 5mm; padding: 0; } li { margin-bottom: 1mm; }
+  table.t { width: 100%; border-collapse: collapse; font-size: 10pt; }
+  table.t th { background: #5b2a86; color: #fff; text-align: left; padding: 1.6mm 2mm; font-weight: 700; }
+  table.t td { padding: 1.6mm 2mm; border-bottom: 1px solid #ece5d8; }
+  table.t tr:nth-child(even) td { background: #fbfaf7; }
+  .tag { display: inline-block; font-size: 8pt; padding: 0 2mm; border-radius: 6px; font-weight: 700; }
+  .tag.best { background: #d9f2e1; color: #1f6f3f; } .tag.ok { background: #fff1c2; color: #7a5a00; }
+  .card { border: 1px solid #ddd6c9; border-left: 5px solid #2f9e5b; border-radius: 8px; padding: 3mm 4mm; margin-bottom: 4mm; page-break-inside: avoid; }
+  .card.ok { border-left-color: #e0b400; }
+  .card h3 { margin: 0 0 1mm; font-size: 13pt; color: #2b2620; }
+  .muted { color: #7a6e5c; font-size: 9.5pt; }
+  .win { background: #f6f0fb; border-radius: 6px; padding: 2mm 3mm; margin-top: 2mm; }
+  .win .time { font-weight: 700; color: #5b2a86; font-size: 11.5pt; }
+  .months { width: 100%; }
+  .month { width: 48%; display: inline-block; vertical-align: top; margin-right: 3%; margin-bottom: 4mm; }
+  .month:nth-child(2n) { margin-right: 0; }
+  .month .mt { font-weight: 700; text-align: center; color: #5b2a86; margin-bottom: 1mm; }
+  table.cal { width: 100%; border-collapse: separate; border-spacing: 1px; font-size: 8pt; table-layout: fixed; }
+  table.cal th { color: #7a6e5c; font-weight: 400; padding: 0; text-align: center; }
+  table.cal td { height: 10.5mm; text-align: center; vertical-align: top; padding: .5mm 0; border-radius: 3px; }
+  table.cal td .n { font-weight: 700; font-size: 9pt; display: block; }
+  td.best { background: #bfe8cc; } td.ok { background: #fff0b3; } td.avoid { background: #f8d4d0; color: #8a2b22; } td.none { background: transparent; }
+  .legend span { display: inline-block; margin-right: 5mm; }
+  .sw { display: inline-block; width: 4mm; height: 3mm; border-radius: 2px; margin-right: 1mm; vertical-align: middle; }
+  .avoid-row { margin-bottom: 2mm; } .avoid-row b { color: #8a2b22; }
+  .cta { background: #eef4ee; border: 1px solid #cfe3cf; border-radius: 8px; padding: 3mm 4mm; margin-top: 3mm; }
+  a { color: #5b2a86; }
+  .disc { font-size: 8.5pt; color: #7a6e5c; margin-top: 5mm; border-top: 1px solid #ece5d8; padding-top: 2mm; }
+  .pb { page-break-before: always; }
+</style>
+</head>
+<body>
+
+<div class="brand">JYOTISHASHA</div>
+<h1>{{ t.title }}</h1>
+<div class="sub">{{ t.subtitle }}</div>
+
+<div class="box">
+  <b>{{ t.mother }}</b>
+  <table class="grid2">
+    <tr><td class="k">{{ t.name }}</td><td>{{ mother.name }}</td><td class="k">{{ t.janm_nak }}</td><td>{{ mother.nak }}, {{ t.pada }} {{ mother.pada }}</td></tr>
+    <tr><td class="k">{{ t.dob }}</td><td>{{ mother.dob }}</td><td class="k">{{ t.rashi }}</td><td>{{ mother.rashi }}</td></tr>
+    <tr><td class="k">{{ t.tob }}</td><td>{{ mother.tob }}</td><td class="k">{{ t.window }}</td><td>{{ window }}</td></tr>
+    <tr><td class="k">{{ t.pob }}</td><td>{{ mother.pob }}</td><td></td><td></td></tr>
+  </table>
+  <div class="summary">{{ summary }}</div>
+</div>
+
+<h2>{{ t.top }}</h2>
+<table class="t">
+  <tr><th>{{ t.date }}</th><th>{{ t.day }}</th><th>{{ t.time }}</th><th>{{ t.lagna }}</th><th>{{ t.akshar }}</th></tr>
+  {% for d in top %}
+  <tr><td><b>{{ d.date }}</b> <span class="tag {{ d.status }}">{{ d.tag }}</span></td><td>{{ d.weekday }}</td>
+      <td>{{ d.first.time }}</td><td>{{ d.first.lagna }}</td><td><b>{{ d.first.akshar }}</b></td></tr>
+  {% endfor %}
+</table>
+
+<h2>{{ t.how }}</h2>
+<ul><li>{{ t.how1|safe }}</li><li>{{ t.how2|safe }}</li><li>{{ t.how3|safe }}</li></ul>
+
+<h2 class="pb">{{ t.detail }}</h2>
+{% for d in top %}
+<div class="card {{ d.status }}">
+  <h3>{{ d.date }} · {{ d.weekday }} <span class="tag {{ d.status }}">{{ d.tag }}</span></h3>
+  <div class="muted">{{ d.site }}</div>
+  {% for w in d.windows %}
+  <div class="win">
+    <span class="time">{{ w.time }}</span> <span class="muted">· {{ w.slot }}</span><br>
+    {{ t.baby }}: {{ w.baby|safe }}<br>
+    <span class="muted">{{ w.tara }} · {{ w.chandra }}{% for y in w.why %} · {{ y }}{% endfor %}</span>
+  </div>
+  {% endfor %}
+</div>
+{% endfor %}
+
+<h2 class="pb">{{ t.cal }}</h2>
+<div class="legend">
+  <span><i class="sw" style="background:#bfe8cc"></i>{{ t.leg_best }}</span>
+  <span><i class="sw" style="background:#fff0b3"></i>{{ t.leg_ok }}</span>
+  <span><i class="sw" style="background:#f8d4d0"></i>{{ t.leg_avoid }}</span>
+</div>
+<div class="muted" style="margin:1mm 0 3mm">{{ t.cal_note }}</div>
+<div class="months">
+{% for m in months %}<div class="month">
+  <div class="mt">{{ m.title }}</div>
+  <table class="cal">
+    <tr>{% for h in week_head %}<th>{{ h }}</th>{% endfor %}</tr>
+    {% for wk in m.weeks %}<tr>{% for c in wk %}<td class="{{ c.status }}"><span class="n">{{ c.day }}</span>{{ c.time }}</td>{% endfor %}</tr>{% endfor %}
+  </table>
+</div>{% endfor %}
+</div>
+
+<h2>{{ t.all }}</h2>
+<table class="t">
+  <tr><th>{{ t.date }}</th><th>{{ t.day }}</th><th>{{ t.time }}</th><th>{{ t.lagna }}</th><th>{{ t.akshar }}</th></tr>
+  {% for d in good %}
+  <tr><td>{{ d.date }} <span class="tag {{ d.status }}">{{ d.tag }}</span></td><td>{{ d.weekday }}</td><td>{{ d.first.time }}</td><td>{{ d.first.lagna }}</td><td>{{ d.first.akshar }}</td></tr>
+  {% endfor %}
+</table>
+
+<h2>{{ t.avoid }}</h2>
+{% for reason, dates in avoid %}
+<div class="avoid-row"><b>{{ reason }}:</b> {{ dates|join(', ') }}</div>
+{% endfor %}
+
+<h2>{{ t.if_other }}</h2>
+<ul><li>{{ t.if1 }}</li><li>{{ t.if2 }}</li><li>{{ t.if3 }}</li></ul>
+
+<div class="cta">
+  <b>{{ t.after }}</b><br>
+  {{ t.after1 }} <a href="{{ baby_url }}">{{ baby_url }}</a><br>
+  {{ t.after2 }} <a href="{{ muhurat_url }}">{{ muhurat_url }}</a>
+</div>
+
+<div class="disc">{{ times_note }}<br>{{ t.disclaimer }}</div>
+</body>
+</html>
