@@ -61,6 +61,8 @@ from modules.payments.google_play_identifiers import is_valid_product_id, is_val
 from modules.payments.google_play_models import GooglePlayVerificationStatus
 from modules.payments.order_service import OrderValidationError
 
+LAL_KITAB_APP = "lal_kitab_upay"
+
 routes_google_report_confirm = Blueprint("routes_google_report_confirm", __name__)
 
 # Same required-field set OrderService.create_paid_report_order() itself
@@ -105,6 +107,16 @@ def confirm_google_report_purchase():
     if missing:
         return _bad_request(f"Missing required field(s): {', '.join(missing)}")
 
+    # Which of our Play apps made the purchase. Only known apps map to a package (never a
+    # client-supplied package name); absent = the main Jyotishasha app, as before.
+    app_id = data.get("app")
+    package_name = None
+    if app_id is not None:
+        if app_id != LAL_KITAB_APP:
+            return _bad_request("app is not recognised.")
+        from modules.lal_kitab.tracker_tokens import play_package
+        package_name = play_package()
+
     order_payload = {
         key: data.get(key) for key in _ORDER_PAYLOAD_FIELDS if data.get(key) is not None
     }
@@ -118,7 +130,7 @@ def confirm_google_report_purchase():
         # product_id is required (unlike the subscription-confirm route's
         # optional, log-only product_id_from_client) -- GooglePlayProvider
         # reads it from here to build the purchases.products.get URL.
-        metadata={"product_id": product_id},
+        metadata={"product_id": product_id, **({"package_name": package_name} if package_name else {})},
     )
 
     try:
