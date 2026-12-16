@@ -96,6 +96,7 @@ EXPECTED_ORIGINALS = {
     "love_relationship_report", "marriage_report", "mood_mental_health_report", "problem_in_marriage_report", "property_report",
     "sadhesati_report", "saturn_transit_report", "second_marriage_report", "startup_suggestion_report", "relationship_future_report",
     "spouse_nature_report", "personalized_horoscope_2027", "baby_janam_kundali_report", "lal_kitab_report", "lal_kitab_varshphal_2027",
+    "baby_delivery_date_report",
 }
 STANDARD_SLUG = "startup_suggestion_report"      # standard_v1, category finance
 RELATIONSHIP_SLUG = "relationship_future_report"  # love_premium_v1, category love
@@ -191,12 +192,12 @@ def main():
             # ==========================================================
             originals = {r.report_slug: r for r in ReportProduct.query.filter(ReportProduct.generator.in_(("standard_v1", "love_premium_v1"))).all()}
             mapping = pm.ORIGINAL_REPORT_CATEGORIES
-            check("A1: the registry holds exactly 30 original products (29 standard_v1 + 1 love_premium_v1)",
-                  len(originals) == 30 and sum(1 for r in originals.values() if r.generator == "standard_v1") == 29
+            check("A1: the registry holds exactly 31 original products (30 standard_v1 + 1 love_premium_v1)",
+                  len(originals) == 31 and sum(1 for r in originals.values() if r.generator == "standard_v1") == 30
                   and [r.generator for r in originals.values() if r.report_slug == RELATIONSHIP_SLUG] == ["love_premium_v1"])
-            check("A2: the registry's originals equal the frozen expected 30 slugs", set(originals) == EXPECTED_ORIGINALS)
-            check("A3: COVERAGE -- ORIGINAL_REPORT_CATEGORIES keys equal EXACTLY the 30 original registry products (no missing, no extra)",
-                  set(mapping) == set(originals) == EXPECTED_ORIGINALS and len(mapping) == 30)
+            check("A2: the registry's originals equal the frozen expected 31 slugs", set(originals) == EXPECTED_ORIGINALS)
+            check("A3: COVERAGE -- ORIGINAL_REPORT_CATEGORIES keys equal EXACTLY the 31 original registry products (no missing, no extra)",
+                  set(mapping) == set(originals) == EXPECTED_ORIGINALS and len(mapping) == 31)
             check("A4: ...and the legacy pricing table covers the same 30", set(PRODUCT_PRICES) == EXPECTED_ORIGINALS)
             check("A5: every mapped category is from the approved vocabulary; NONE is the 'other' fallback",
                   set(mapping.values()) <= CATEGORY_VOCAB and pm.UNMAPPED_ORIGINAL_CATEGORY not in mapping.values())
