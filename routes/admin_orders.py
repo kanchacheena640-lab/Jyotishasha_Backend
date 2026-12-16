@@ -197,8 +197,36 @@ def create_admin_test_report():
         return jsonify({"error": "invalid_order", "message": str(exc)}), 400
 
     print(f"[ADMIN TEST REPORT] order {created.order_id} product={slug} amount_paise=0")
-    return jsonify({
+    body = {
         "message": f"Test report started for order {created.order_id}. PDF will be emailed to {payload['email']}.",
         "order_id": created.order_id,
         "task_id": created.task_id,
-    }), 200
+    }
+    claim = _admin_tracker_claim_code(created.order_id)
+    if claim:
+        body["tracker_claim_code"] = claim
+    return jsonify(body), 200
+
+
+def _admin_tracker_claim_code(order_id):
+    """Lal Kitab app tracker claim code for an admin test order (owner/reviewer testing).
+
+    Shown only to the admin, so test codes don't depend on the PDF claim page switch.
+    Never fails the request; None when tokens aren't configured or the order doesn't qualify.
+    """
+    try:
+        from modules.lal_kitab import tracker_service, tracker_tokens
+        if not tracker_tokens.configured():
+            return None
+        order = db.session.get(Order, order_id)
+        if not tracker_service.is_report_order(order):
+            return None
+        _, code = tracker_service.ensure_order_entitlement(order)
+        return tracker_tokens.display_code(code)
+    except Exception as exc:  # the report still goes out
+        try:
+            db.session.rollback()
+        except Exception:
+            pass
+        print(f"[ADMIN TEST REPORT] tracker claim code skipped: {type(exc).__name__}")
+        return None

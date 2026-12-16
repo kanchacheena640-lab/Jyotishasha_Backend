@@ -69,6 +69,43 @@ class AdminTestReportTests(unittest.TestCase):
         self.assertIn("5 years", res.get_json()["message"])
         self.create.assert_not_called()
 
+    def test_tracker_claim_code_returned_when_available(self):
+        with mock.patch.object(admin_orders, "_admin_tracker_claim_code", return_value="ABCDE-FGHJK") as claim:
+            res = self.client.post("/admin/api/test-report", json=BODY, headers=KEY)
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(res.get_json()["tracker_claim_code"], "ABCDE-FGHJK")
+        claim.assert_called_once_with(77)
+
+    def test_no_claim_code_key_when_unavailable(self):
+        with mock.patch.object(admin_orders, "_admin_tracker_claim_code", return_value=None):
+            res = self.client.post("/admin/api/test-report", json=BODY, headers=KEY)
+        self.assertNotIn("tracker_claim_code", res.get_json())
+
+
+class AdminTrackerClaimCodeTests(unittest.TestCase):
+    def test_none_without_secret(self):
+        with mock.patch.dict(os.environ, {"LK_TOKEN_SECRET": ""}):
+            self.assertIsNone(admin_orders._admin_tracker_claim_code(5))
+
+    def test_display_code_for_report_order(self):
+        order = SimpleNamespace(id=5)
+        with mock.patch.dict(os.environ, {"LK_TOKEN_SECRET": "s" * 40}), \
+                mock.patch.object(admin_orders.db, "session") as session, \
+                mock.patch("modules.lal_kitab.tracker_service.is_report_order", return_value=True), \
+                mock.patch("modules.lal_kitab.tracker_service.ensure_order_entitlement",
+                           return_value=(object(), "ABCDEFGHJK")) as ensure:
+            session.get.return_value = order
+            code = admin_orders._admin_tracker_claim_code(5)
+        ensure.assert_called_once_with(order)
+        from modules.lal_kitab import tracker_tokens
+        self.assertEqual(code, tracker_tokens.display_code("ABCDEFGHJK"))
+
+    def test_errors_never_raise(self):
+        with mock.patch.dict(os.environ, {"LK_TOKEN_SECRET": "s" * 40}), \
+                mock.patch.object(admin_orders.db, "session") as session:
+            session.get.side_effect = RuntimeError("db down")
+            self.assertIsNone(admin_orders._admin_tracker_claim_code(5))
+
 
 if __name__ == "__main__":
     unittest.main()
