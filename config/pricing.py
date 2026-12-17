@@ -37,5 +37,7 @@ PRODUCT_PRICES = {
     "lal_kitab_report": 199,
     # Lal Kitab Varshphal 2027 -- seeded at Rs99 by migration f6c9e2b4d8a1.
     "lal_kitab_varshphal_2027": 99,
+    # Best Baby Delivery Date & Time (mother's chart) -- seeded at Rs199 by migration d1e7a3c9b5f2.
+    "baby_delivery_date_report": 199,
     # Add more here...
 }

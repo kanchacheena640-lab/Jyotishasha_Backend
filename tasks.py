@@ -337,6 +337,12 @@ def _generate_and_send_report_core(order_id):
                 route_consultation_booking(order_id)
                 return
 
+            # Best Baby Delivery Date & Time: deterministic PDF from the mother's chart, no AI.
+            if product == "baby_delivery_date_report":
+                from modules.payments.delivery_date_report import route_delivery_date_report_generation
+                route_delivery_date_report_generation(order_id)
+                return
+
             if product in FOCUSED_QUESTION_KEYS:
                 from modules.focused_reports.paid_report_router import route_focused_report_generation
                 route_focused_report_generation(order_id)

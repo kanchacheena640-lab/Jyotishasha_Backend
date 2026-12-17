@@ -70,6 +70,11 @@ def delivery_message(order: Order) -> tuple[str, str]:
             "Your Baby Janam Kundali Report",
             f"Hello {order.name},\n\nCongratulations on your little one! Please find attached the Baby Janam Kundali report, with the birth chart, name letter, Gand Mool check and sanskar muhurat dates.{invitation}\n\nRegards,\nTeam Jyotishasha",
         )
+    if order.product == "baby_delivery_date_report":
+        return (
+            "Your Best Baby Delivery Date & Time Report",
+            f"Hello {order.name},\n\nPlease find attached your personalised Best Baby Delivery Date & Time report: your top 5 dates with time, a 90-day calendar and the dates to avoid. Your doctor's advice always comes first.{invitation}\n\nWishing you a safe and happy delivery,\nTeam Jyotishasha",
+        )
     if order.product == "lal_kitab_varshphal_2027":
         return (
             "Your Lal Kitab Varshphal 2027 Report",

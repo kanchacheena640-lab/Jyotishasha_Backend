@@ -125,7 +125,7 @@ class RegistrationTests(_NoLiveOpenAI):
             # I/J: backend original catalogue = 26; focused population unchanged and separate.
             originals = ReportProduct.query.filter(ReportProduct.generator.in_(ORIGINAL_GENERATORS)).all()
             self.assertEqual({r.report_slug: r.price for r in originals}, PRODUCT_PRICES)
-            self.assertEqual(len(PRODUCT_PRICES), 30)  # + PH27 + baby_janam_kundali_report + lal_kitab_report + lal_kitab_varshphal_2027
+            self.assertEqual(len(PRODUCT_PRICES), 31)  # + PH27 + baby_janam_kundali_report + lal_kitab_report + lal_kitab_varshphal_2027
             self.assertEqual(ReportProduct.query.filter_by(generator="focused_v1").count(), 54)
             self.assertEqual(ReportProduct.query.filter_by(generator="focused_dual_v1").count(), 9)
         self.assertEqual(len(REGISTRY), 27)

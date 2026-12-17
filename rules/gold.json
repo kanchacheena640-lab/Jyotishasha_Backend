@@ -11,10 +11,10 @@
   "allowed_nakshatras": [
     "Rohini", "Mrigashira", "Pushya",
     "Hasta", "Swati", "Anuradha",
-    "Shravana", "Dhanishtha", "Uttara Phalguni"
+    "Shravana", "Dhanishta", "Uttara Phalguni"
   ],
   "avoid_nakshatras": [
-    "Ashwini", "Bharani", "Ashlesha", "Magha", "Jyeshtha", "Moola"
+    "Ashwini", "Bharani", "Ashlesha", "Magha", "Jyeshtha", "Mula"
   ],
 
   "avoid_yogas": ["Vyatipata", "Vaidhriti", "Ganda", "Shoola"],
