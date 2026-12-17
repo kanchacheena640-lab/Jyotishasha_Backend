@@ -75,6 +75,11 @@ def delivery_message(order: Order) -> tuple[str, str]:
             "Your Best Baby Delivery Date & Time Report",
             f"Hello {order.name},\n\nPlease find attached your personalised Best Baby Delivery Date & Time report: your top 5 dates with time, a 90-day calendar and the dates to avoid. Your doctor's advice always comes first.{invitation}\n\nWishing you a safe and happy delivery,\nTeam Jyotishasha",
         )
+    if order.product == "vehicle_purchase_muhurat_report":
+        return (
+            "Your Best Time to Buy a Vehicle Report",
+            f"Hello {order.name},\n\nPlease find attached your personalised vehicle purchase muhurat report: your top 5 dates with the best time, a 60-day calendar and the dates to avoid, worked out from your own Kundali.{invitation}\n\nWishing you a happy and safe drive,\nTeam Jyotishasha",
+        )
     if order.product == "lal_kitab_varshphal_2027":
         return (
             "Your Lal Kitab Varshphal 2027 Report",

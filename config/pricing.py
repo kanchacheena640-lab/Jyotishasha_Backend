@@ -39,5 +39,7 @@ PRODUCT_PRICES = {
     "lal_kitab_varshphal_2027": 99,
     # Best Baby Delivery Date & Time (mother's chart) -- seeded at Rs199 by migration d1e7a3c9b5f2.
     "baby_delivery_date_report": 199,
+    # Vehicle purchase muhurat by the buyer's Kundali -- seeded at Rs99 by migration e4b8c2d6f1a3.
+    "vehicle_purchase_muhurat_report": 99,
     # Add more here...
 }
