@@ -343,6 +343,13 @@ def _generate_and_send_report_core(order_id):
                 route_delivery_date_report_generation(order_id)
                 return
 
+            # Personal purchase muhurat (vehicle): deterministic PDF from the buyer's chart, no AI.
+            from modules.payments.personal_muhurat_evidence import PRODUCT_ACTIVITIES
+            if product in PRODUCT_ACTIVITIES:
+                from modules.payments.personal_muhurat_report import route_personal_muhurat_report_generation
+                route_personal_muhurat_report_generation(order_id)
+                return
+
             if product in FOCUSED_QUESTION_KEYS:
                 from modules.focused_reports.paid_report_router import route_focused_report_generation
                 route_focused_report_generation(order_id)

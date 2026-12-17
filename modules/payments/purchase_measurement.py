@@ -115,6 +115,7 @@ ORIGINAL_REPORT_CATEGORIES = {
     "lal_kitab_report": "self",
     "lal_kitab_varshphal_2027": "self",
     "baby_delivery_date_report": "self",
+    "vehicle_purchase_muhurat_report": "self",
 }
 # Runtime safety net ONLY (never intended to be used): an original product that
 # somehow has no mapping above is still a real, PAID sale, so it is measured
