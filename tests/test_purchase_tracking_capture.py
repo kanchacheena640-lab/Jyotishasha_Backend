@@ -11,7 +11,8 @@ class CaptureTest(unittest.TestCase):
         self.conn.executescript("""
         CREATE TABLE orders (
           id INTEGER PRIMARY KEY, product TEXT, payment_status TEXT, status TEXT,
-          razorpay_payment_id TEXT, razorpay_order_id TEXT, amount_paise INTEGER);
+          razorpay_payment_id TEXT, razorpay_order_id TEXT, amount_paise INTEGER,
+          currency TEXT NOT NULL DEFAULT 'INR');
         CREATE TABLE processed_payments (
           order_id INTEGER, provider TEXT, payment_id TEXT, reference TEXT, created_at TEXT);
         CREATE TABLE report_products (report_slug TEXT, currency TEXT, generator TEXT);
@@ -29,9 +30,9 @@ class CaptureTest(unittest.TestCase):
 
     def order(self, i, when="2026-12-15 10:00:00", state="PAID",
               provider="RAZORPAY", claim_payment=None, claim_reference=None, amount=9900,
-              product="horoscope"):
-        self.conn.execute("INSERT INTO orders VALUES (?,?,?,?,?,?,?)",
-                          (i,product,state,state,f"pay_{i}",f"order_{i}",amount))
+              product="horoscope", currency="INR"):
+        self.conn.execute("INSERT INTO orders VALUES (?,?,?,?,?,?,?,?)",
+                          (i,product,state,state,f"pay_{i}",f"order_{i}",amount,currency))
         self.conn.execute("INSERT INTO processed_payments VALUES (?,?,?,?,?)",
                           (i,provider,claim_payment or f"pay_{i}",claim_reference or f"order_{i}",when))
 
@@ -45,6 +46,13 @@ class CaptureTest(unittest.TestCase):
         self.assertEqual(self.capture(), 0)
         self.assertEqual(self.conn.execute("SELECT transaction_id,amount_paise,analytics_consent,advertising_consent FROM purchase_tracking_outbox").fetchone(),
                          ("ord_12",9900,None,None))
+
+    def test_usd_order_captured_with_its_own_currency(self):
+        self.order(77, amount=1900, currency="USD")
+        self.order(78, amount=9900, currency="EUR")
+        self.assertEqual(self.capture(), 1)
+        self.assertEqual(self.conn.execute("SELECT order_id,amount_paise,currency FROM purchase_tracking_outbox").fetchall(),
+                         [(77,1900,"USD")])
 
     def test_fence_cannot_replay_historical_orders_even_with_older_argument(self):
         self.order(408, "2026-12-14 02:04:44")

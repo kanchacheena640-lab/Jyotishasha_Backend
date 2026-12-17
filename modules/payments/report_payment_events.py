@@ -88,6 +88,17 @@ def _product_currency(product_slug: str) -> Optional[str]:
         return None
 
 
+def _order_currency(order_id) -> Optional[str]:
+    """Geo pricing v1: the order's own currency (INR or USD)."""
+    try:
+        from models import Order
+        order = db.session.get(Order, int(order_id)) if order_id is not None else None
+        return getattr(order, "currency", None) if order is not None else None
+    except Exception:
+        db.session.rollback()
+        return None
+
+
 def emit_report_payment_verified(
     request: PaymentRequest,
     *,
@@ -112,7 +123,7 @@ def emit_report_payment_verified(
         }
         if amount_paise is not None and int(amount_paise) > 0:
             properties["amount"] = _major_units(int(amount_paise))
-            currency = _product_currency(product_slug)
+            currency = _order_currency(order_id) or _product_currency(product_slug)
             if currency:
                 properties["currency"] = currency
 
