@@ -95,3 +95,38 @@ def test_router_generates_pdf_and_marks_ready(monkeypatch, tmp_path):
     path = r.route_personal_muhurat_report_generation(9, reports_dir=str(tmp_path))
     assert order.report_stage == "Ready" and order.pdf_url == path and os.path.getsize(path) > 10000
     assert sent == [(9, path)]
+
+
+@pytest.fixture(scope="module")
+def pev():
+    return build_personal_muhurat_evidence("property", "1985-03-09", "10:40", *LUCKNOW, start=START)
+
+
+def test_property_kharmas_panchak_plan_and_bonus(pev):
+    assert pev["product"] == "property_purchase_muhurat_report"
+    by_date = {d["date"]: d for d in pev["days"]}
+    assert by_date["2026-12-20"]["kharmas"] and not by_date["2027-01-20"]["kharmas"]
+    assert not any(d["status"] == "best" and (d["kharmas"] or d["panchak"]) for d in pev["days"])
+    plan = pev["plan"]
+    reg = plan["registry"]
+    assert "10:00" <= reg["window"]["start"] and reg["window"]["end"] <= "17:30"
+    if plan["token"]:
+        assert plan["token"]["date"] < reg["date"]
+    if plan["possession"]:
+        assert plan["possession"]["date"] > reg["date"]
+    for k in ("bhoomi_pujan", "grah_pravesh"):
+        assert 1 <= len(pev[k]) <= 3 and all(x["date"] > reg["date"] for x in pev[k])
+
+
+def test_property_pdf_and_wiring(pev):
+    from pypdf import PdfReader
+    from modules.payments.personal_muhurat_pdf import render_personal_muhurat_pdf
+    with tempfile.TemporaryDirectory() as tmp:
+        out = render_personal_muhurat_pdf(pev, {"name": "T", "dob": "1985-03-09", "tob": "10:40", "pob": "Lucknow"},
+                                          "hi", os.path.join(tmp, "hi.pdf"))
+        text = " ".join(p.extract_text() or "" for p in PdfReader(out).pages)
+        assert "09-03-1985" in text and not re.search(r"\b\d{4}-\d{2}-\d{2}\b", text)
+    from config.pricing import PRODUCT_PRICES
+    from modules.payments.personal_muhurat_evidence import PRODUCT_ACTIVITIES
+    assert PRODUCT_PRICES["property_purchase_muhurat_report"] == 99
+    assert PRODUCT_ACTIVITIES["property_purchase_muhurat_report"] == "property"

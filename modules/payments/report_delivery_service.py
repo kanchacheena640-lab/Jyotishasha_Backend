@@ -80,6 +80,11 @@ def delivery_message(order: Order) -> tuple[str, str]:
             "Your Best Time to Buy a Vehicle Report",
             f"Hello {order.name},\n\nPlease find attached your personalised vehicle purchase muhurat report: your top 5 dates with the best time, a 60-day calendar and the dates to avoid, worked out from your own Kundali.{invitation}\n\nWishing you a happy and safe drive,\nTeam Jyotishasha",
         )
+    if order.product == "property_purchase_muhurat_report":
+        return (
+            "Your Best Time to Buy Land or a Home Report",
+            f"Hello {order.name},\n\nPlease find attached your personalised property muhurat report: your top 5 dates with time, a token-registry-possession plan, Kharmas and Panchak marked, and Bhoomi Pujan and Grah Pravesh dates, all from your own Kundali.{invitation}\n\nWishing you a happy new home,\nTeam Jyotishasha",
+        )
     if order.product == "lal_kitab_varshphal_2027":
         return (
             "Your Lal Kitab Varshphal 2027 Report",
