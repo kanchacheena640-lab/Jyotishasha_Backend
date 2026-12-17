@@ -20,7 +20,7 @@ _HORIZON_ZENITH = 90.0 + SUN_APPARENT_RADIUS
 _GEOMETRIC_EVENT_ZENITH = _HORIZON_ZENITH + refraction_at_zenith(_HORIZON_ZENITH)
 
 
-def _solve_event_with_astral_model(observer, local_date, rising):
+def _solve_event_with_astral_model(observer, local_date, rising, local_tz=IST):
     """
     Instant on `local_date` (IST) at which the sun reaches astral's sunrise/sunset
     zenith, found by bisection on astral's own solar-position model
@@ -29,7 +29,7 @@ def _solve_event_with_astral_model(observer, local_date, rising):
     """
     start = datetime(
         local_date.year, local_date.month, local_date.day,
-        0 if rising else 12, 0, tzinfo=IST
+        0 if rising else 12, 0, tzinfo=local_tz
     )
     lo, hi = start, start + timedelta(hours=12)
 
@@ -53,7 +53,7 @@ def _solve_event_with_astral_model(observer, local_date, rising):
     return (lo + (hi - lo) / 2).astimezone(IST)
 
 
-def _event_on_local_date(event_fn, observer, local_date, rising):
+def _event_on_local_date(event_fn, observer, local_date, rising, local_tz=IST):
     """
     Astral sunrise/sunset for the given India (IST) calendar date.
 
@@ -70,12 +70,12 @@ def _event_on_local_date(event_fn, observer, local_date, rising):
     the original error is raised.
     """
     try:
-        return event_fn(observer, date=local_date, tzinfo=IST).astimezone(IST)
+        return event_fn(observer, date=local_date, tzinfo=local_tz).astimezone(IST)
     except ValueError as err:
         first_error = err
 
     try:
-        return _solve_event_with_astral_model(observer, local_date, rising)
+        return _solve_event_with_astral_model(observer, local_date, rising, local_tz).astimezone(IST)
     except ValueError:
         raise first_error
 
@@ -83,12 +83,19 @@ def _event_on_local_date(event_fn, observer, local_date, rising):
 def calculate_sunrise_sunset(
     target_date,
     latitude,
-    longitude
+    longitude,
+    tz=None
 ):
     """
     Calculate sunrise and sunset using Astral.
     Returns IST datetime objects.
+
+    tz (optional IANA name, e.g. "America/New_York"): target_date is that
+    zone's calendar date (geo pricing / US city pages, Dec 2026). The
+    returned instants are still IST-aware, so every downstream Panchang
+    calculation keeps its IST convention. Default: India (IST) date.
     """
+    local_tz = ZoneInfo(tz) if tz else IST
 
     try:
 
@@ -125,14 +132,16 @@ def calculate_sunrise_sunset(
             sunrise,
             observer,
             target_date.date(),
-            rising=True
+            rising=True,
+            local_tz=local_tz
         )
 
         sunset_ist = _event_on_local_date(
             sunset,
             observer,
             target_date.date(),
-            rising=False
+            rising=False,
+            local_tz=local_tz
         )
 
         return (

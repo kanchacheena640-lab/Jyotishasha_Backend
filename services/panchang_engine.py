@@ -236,6 +236,21 @@ CHAUGHADIYA_NATURE_HI = {
 swe.set_sid_mode(swe.SIDM_LAHIRI)
 FLAGS = swe.FLG_SIDEREAL | swe.FLG_SWIEPH
 
+# --- Output time zone (Dec 2026: Panchang for cities outside India) ---
+# Every calculation below stays in IST instants. Only the printed clock
+# times are converted when calculate_panchang() is given a `tz`.
+from zoneinfo import ZoneInfo as _ZoneInfo
+_IST_ZONE = _ZoneInfo("Asia/Kolkata")
+
+
+def _fmt(dt, fmt, out_tz=None):
+    if out_tz is None:
+        return dt.strftime(fmt)
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=_IST_ZONE)
+    return dt.astimezone(out_tz).strftime(fmt)
+
+
 # --- Utility conversions ---
 def _to_ut_julday(dt_ist):
     utc = dt_ist - timedelta(hours=5, minutes=30)
@@ -307,7 +322,7 @@ def _divide_into_8(start, end):
     slot = (end - start) / 8
     return [(start + i * slot, start + (i + 1) * slot) for i in range(8)]
 
-def _calculate_chaughadiya(date, sunrise, sunset, language="en"):
+def _calculate_chaughadiya(date, sunrise, sunset, language="en", out_tz=None):
     sunrise, sunset = _normalize_day_window(sunrise, sunset)
     weekday = date.strftime("%A")
 
@@ -329,8 +344,8 @@ def _calculate_chaughadiya(date, sunrise, sunset, language="en"):
                 "name_en": name,
                 "nature": nature if language == "en" else CHAUGHADIYA_NATURE_HI[nature],
                 "nature_en": nature,
-                "start": s.strftime("%H:%M"),
-                "end": e.strftime("%H:%M"),
+                "start": _fmt(s, "%H:%M", out_tz),
+                "end": _fmt(e, "%H:%M", out_tz),
             })
         return out
 
@@ -525,7 +540,7 @@ def _bhadra_periods(start_dt, end_dt, step_min=30):
     return periods
 
 
-def _bhadra_info(sunrise, sunrise_tomorrow, language):
+def _bhadra_info(sunrise, sunrise_tomorrow, language, out_tz=None):
     """Bhadra for the Panchang day (sunrise to next sunrise). Shape matches
     what the website's /bhadra page already reads (is_bhadra, bhadra_start,
     bhadra_end, description, description_hi), plus every period."""
@@ -539,8 +554,8 @@ def _bhadra_info(sunrise, sunrise_tomorrow, language):
         "description_hi": desc_hi,
         "periods": [
             {
-                "start": s.strftime(fmt),
-                "end": e.strftime(fmt),
+                "start": _fmt(s, fmt, out_tz),
+                "end": _fmt(e, fmt, out_tz),
                 "starts_before_sunrise": before,
                 "continues_after_next_sunrise": after,
             }
@@ -548,8 +563,8 @@ def _bhadra_info(sunrise, sunrise_tomorrow, language):
         ],
     }
     if is_bhadra:
-        info["bhadra_start"] = periods[0][0].strftime(fmt)
-        info["bhadra_end"] = periods[0][1].strftime(fmt)
+        info["bhadra_start"] = _fmt(periods[0][0], fmt, out_tz)
+        info["bhadra_end"] = _fmt(periods[0][1], fmt, out_tz)
     return info
 
 def _tithi_start_end_ist(sunrise_dt):
@@ -655,7 +670,7 @@ def _tithi_transition_times(start_dt, end_dt, step_min=20):
     return transitions
 
 
-def _build_tithi_segments(sunrise_today, sunrise_tomorrow):
+def _build_tithi_segments(sunrise_today, sunrise_tomorrow, out_tz=None):
     """
     Build continuous tithi segments within sunrise_today -> sunrise_tomorrow.
     Each segment has tithi_number + start/end IST timestamps.
@@ -676,19 +691,25 @@ def _build_tithi_segments(sunrise_today, sunrise_tomorrow):
         segments.append({
             "number": int(tnum),
             "name_en": TITHI_NAMES[int(tnum) - 1],
-            "start_ist": seg_start.strftime("%Y-%m-%d %H:%M"),
-            "end_ist": seg_end.strftime("%Y-%m-%d %H:%M"),
+            "start_ist": _fmt(seg_start, "%Y-%m-%d %H:%M", out_tz),
+            "end_ist": _fmt(seg_end, "%Y-%m-%d %H:%M", out_tz),
         })
 
     return times, segments
 
 # --- Final Public API ---
-def calculate_panchang(date, lat, lon, language="en", ref_dt_ist=None):
+def calculate_panchang(date, lat, lon, language="en", ref_dt_ist=None, tz=None):
+    """tz: optional IANA zone (e.g. "America/New_York") for places outside
+    India. `date` is then that zone's calendar date and every printed time
+    is that zone's clock time (keys keep their *_ist names for
+    compatibility; the response's "timezone" says which zone they are in).
+    Default (tz=None): unchanged IST output."""
     language = (language or "en").lower()
     if language not in ("en", "hi"):
         language = "en"
+    out_tz = _ZoneInfo(tz) if tz else None
 
-    sunrise, sunset = calculate_sunrise_sunset(date, lat, lon)
+    sunrise, sunset = calculate_sunrise_sunset(date, lat, lon, tz=tz)
 
     ref = ref_dt_ist or sunrise
     sun, moon = sidereal_longitudes(ref)
@@ -698,7 +719,7 @@ def calculate_panchang(date, lat, lon, language="en", ref_dt_ist=None):
     k_name, k_slot = _karan_at(ref)
 
     # ✅ Chaughadiya derived from sunrise/sunset + weekday
-    chaughadiya = _calculate_chaughadiya(date, sunrise, sunset, language)
+    chaughadiya = _calculate_chaughadiya(date, sunrise, sunset, language, out_tz)
 
     rahu_s, rahu_e = _rahu_kaal(date, sunrise, sunset)
     gulika_s, gulika_e = _gulika_kaal(sunrise, sunset)
@@ -708,7 +729,7 @@ def calculate_panchang(date, lat, lon, language="en", ref_dt_ist=None):
     t_start, t_end, t_num_at_sunrise = _tithi_start_end_ist(sunrise)
 
     # --- Kshaya / Vriddhi Detection (exact transitions + segments) ---
-    sunrise_tomorrow, _ = calculate_sunrise_sunset(date + timedelta(days=1), lat, lon)
+    sunrise_tomorrow, _ = calculate_sunrise_sunset(date + timedelta(days=1), lat, lon, tz=tz)
 
     if sunrise_tomorrow is None:
         print(
@@ -721,10 +742,10 @@ def calculate_panchang(date, lat, lon, language="en", ref_dt_ist=None):
     
     # ---- TEMP SANITY TEST (remove later) ----
 
-    transition_times, tithi_segments = _build_tithi_segments(sunrise, sunrise_tomorrow)
+    transition_times, tithi_segments = _build_tithi_segments(sunrise, sunrise_tomorrow, out_tz)
     transition_count = len(transition_times)
 
-    bhadra = _bhadra_info(sunrise, sunrise_tomorrow, language)
+    bhadra = _bhadra_info(sunrise, sunrise_tomorrow, language, out_tz)
 
     is_kshaya = (transition_count >= 2)
     is_vriddhi = (transition_count == 0)
@@ -769,8 +790,8 @@ def calculate_panchang(date, lat, lon, language="en", ref_dt_ist=None):
             "number": t_num,
             "name": tithi_name_val,
             "paksha": paksha_val,
-            "start_ist": t_start.strftime("%Y-%m-%d %H:%M"),
-            "end_ist": t_end.strftime("%Y-%m-%d %H:%M"),
+            "start_ist": _fmt(t_start, "%Y-%m-%d %H:%M", out_tz),
+            "end_ist": _fmt(t_end, "%Y-%m-%d %H:%M", out_tz),
         },
 
         "tithi_special": {
@@ -784,7 +805,7 @@ def calculate_panchang(date, lat, lon, language="en", ref_dt_ist=None):
 
             # Exact boundary times
             "transition_times_ist": [
-                t.strftime("%Y-%m-%d %H:%M") for t in transition_times
+                _fmt(t, "%Y-%m-%d %H:%M", out_tz) for t in transition_times
             ],
 
             # Full sunrise→next sunrise segments
@@ -803,46 +824,48 @@ def calculate_panchang(date, lat, lon, language="en", ref_dt_ist=None):
             "nakshatra": panchak_nakshatra_val,
             "message": panchak_message_val,
         },
-        "sunrise": sunrise.strftime("%H:%M"),
-        "sunset": sunset.strftime("%H:%M"),
+        "sunrise": _fmt(sunrise, "%H:%M", out_tz),
+        "sunset": _fmt(sunset, "%H:%M", out_tz),
         "rahu_kaal": {
-            "start": rahu_s.strftime("%H:%M"),
-            "end": rahu_e.strftime("%H:%M"),
+            "start": _fmt(rahu_s, "%H:%M", out_tz),
+            "end": _fmt(rahu_e, "%H:%M", out_tz),
         },
         "abhijit_muhurta": {
-            "start": abhi_s.strftime("%H:%M"),
-            "end": abhi_e.strftime("%H:%M"),
+            "start": _fmt(abhi_s, "%H:%M", out_tz),
+            "end": _fmt(abhi_e, "%H:%M", out_tz),
         },
         # Additive: website /gulika-kaal, /yamaganda and /bhadra already read these keys.
         "gulika_kaal": {
-            "start": gulika_s.strftime("%H:%M"),
-            "end": gulika_e.strftime("%H:%M"),
+            "start": _fmt(gulika_s, "%H:%M", out_tz),
+            "end": _fmt(gulika_e, "%H:%M", out_tz),
         },
         "yamaganda": {
-            "start": yama_s.strftime("%H:%M"),
-            "end": yama_e.strftime("%H:%M"),
+            "start": _fmt(yama_s, "%H:%M", out_tz),
+            "end": _fmt(yama_e, "%H:%M", out_tz),
         },
         "bhadra": bhadra,
         "ayanamsa": "Lahiri",
+        "timezone": tz or "Asia/Kolkata",
 
         # ✅ New non-breaking field
         "chaughadiya": chaughadiya,
 
         "brahma_muhurta": {
-            "start": brahma_s.strftime("%H:%M"),
-            "end": brahma_e.strftime("%H:%M"),
+            "start": _fmt(brahma_s, "%H:%M", out_tz),
+            "end": _fmt(brahma_e, "%H:%M", out_tz),
         },
     }
 
-def today_and_tomorrow(lat, lon, language="en"):
+def today_and_tomorrow(lat, lon, language="en", tz=None):
     language = (language or "en").lower()
     if language not in ("en", "hi"):
         language = "en"
 
-    today = datetime.now().date()
+    # tz given: "today" is that zone's date (a US city's today, not India's).
+    today = datetime.now(_ZoneInfo(tz)).date() if tz else datetime.now().date()
     return {
-        "selected_date": calculate_panchang(today, lat, lon, language),
-        "next_date": calculate_panchang(today + timedelta(days=1), lat, lon, language),
+        "selected_date": calculate_panchang(today, lat, lon, language, tz=tz),
+        "next_date": calculate_panchang(today + timedelta(days=1), lat, lon, language, tz=tz),
     }
 
 def panchang_range(start_date, end_date, lat, lon, language="en"):
