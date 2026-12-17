@@ -16,7 +16,7 @@ from datetime import datetime, timezone
 _CANDIDATES = """
 SELECT o.id,
        'ord_' || CAST(o.id AS VARCHAR),
-       p.created_at, o.amount_paise, rp.currency, o.product,
+       p.created_at, o.amount_paise, o.currency, o.product,
        a.consent_analytics, a.consent_advertising
 FROM processed_payments AS p
 JOIN orders AS o ON o.id = p.order_id
@@ -28,7 +28,7 @@ WHERE p.provider = 'RAZORPAY'
   AND p.reference = o.razorpay_order_id
   AND p.created_at >= (SELECT starts_at_utc FROM purchase_capture_watermark WHERE id = 1)
   AND p.created_at >= :go_live_utc AND p.created_at <= :now_utc
-  AND o.amount_paise > 0 AND rp.currency = 'INR'
+  AND o.amount_paise > 0 AND o.currency IN ('INR', 'USD')
   AND rp.generator IN ('focused_v1', 'focused_dual_v1', 'standard_v1', 'love_premium_v1')
   AND NOT EXISTS (SELECT 1 FROM purchase_tracking_outbox AS q WHERE q.order_id = o.id)
 ORDER BY p.created_at, o.id

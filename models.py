@@ -98,6 +98,9 @@ class Order(db.Model):
     # PaymentFinalizationService (R4) only ever reads it for comparison
     # against a payment's own captured amount.
     amount_paise = db.Column(db.Integer, nullable=True)
+    # Geo pricing v1 (Dec 2026): currency of amount_paise. For a USD order
+    # amount_paise holds US cents (minor units), exactly what Razorpay charged.
+    currency = db.Column(db.String(3), nullable=False, default="INR", server_default="INR")
 
 
 class OrderAttribution(db.Model):

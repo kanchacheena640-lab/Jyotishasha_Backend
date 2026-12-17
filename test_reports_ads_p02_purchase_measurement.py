@@ -246,10 +246,15 @@ def main():
             check("6c: paise -> major units is exact (12345 paise -> 123.45)", pm.build_purchase_measurement(self_order.id)["value"] == 123.45)
             Order.query.filter_by(id=self_order.id).update({"amount_paise": 5100}, synchronize_session=False)
             db.session.commit()
-            ReportProduct.query.filter_by(report_slug=SELF_SLUG).update({"currency": "USD"}, synchronize_session=False)
+            # Geo pricing v1: the ORDER's own currency is measured (INR or USD).
+            Order.query.filter_by(id=self_order.id).update({"currency": "EUR"}, synchronize_session=False)
             db.session.commit()
-            check("7b: an unsupported registry currency is refused (None), never guessed", pm.build_purchase_measurement(self_order.id) is None)
-            ReportProduct.query.filter_by(report_slug=SELF_SLUG).update({"currency": "INR"}, synchronize_session=False)
+            check("7b: an unsupported order currency is refused (None), never guessed", pm.build_purchase_measurement(self_order.id) is None)
+            Order.query.filter_by(id=self_order.id).update({"currency": "USD", "amount_paise": 500}, synchronize_session=False)
+            db.session.commit()
+            usd_m = pm.build_purchase_measurement(self_order.id)
+            check("7b2: a USD order is measured in USD at its own amount", usd_m["currency"] == "USD" and usd_m["value"] == 5)
+            Order.query.filter_by(id=self_order.id).update({"currency": "INR", "amount_paise": 5100}, synchronize_session=False)
             db.session.commit()
             check("7c: restored -> measurable again", pm.build_purchase_measurement(self_order.id)["currency"] == "INR")
 

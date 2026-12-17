@@ -495,6 +495,11 @@ class OrderService:
 
         partner_payload = validate_report_order_fields(product, payload)
 
+        # Geo pricing v1: INR by default; USD only when the client asks for
+        # it AND USD checkout is enabled AND the product has a USD tier.
+        from modules.payments.geo_pricing import resolve_charge
+        charge_currency, charge_minor = resolve_charge(product, payload.get("currency"))
+
         order = Order(
             name=payload.get("name"),
             email=payload.get("email"),
@@ -515,7 +520,8 @@ class OrderService:
             # moment this Order is created -- never recomputed or
             # trusted from any later payment payload. See models.py's
             # own column docstring / migration 0518660f81fc.
-            amount_paise=product.price * 100,
+            amount_paise=charge_minor,
+            currency=charge_currency,
         )
         db.session.add(order)
         db.session.commit()

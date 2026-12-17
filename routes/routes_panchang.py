@@ -68,6 +68,17 @@ def validate_lat_lon(data):
     except:
         return None, None, "Invalid latitude/longitude format"
 
+def _valid_tz(value):
+    """IANA zone name or None. "Asia/Kolkata" -> None (the default path)."""
+    if not value or not isinstance(value, str) or value == "Asia/Kolkata":
+        return None
+    try:
+        from zoneinfo import ZoneInfo
+        ZoneInfo(value)
+        return value
+    except Exception:
+        return None
+
 # ------------------- PANCHANG (Today, Tomorrow, or Custom) ------------------- #
 @routes_panchang.route("/api/panchang", methods=["POST"])
 def api_panchang():
@@ -84,9 +95,13 @@ def api_panchang():
         if language not in ["en", "hi"]:
             language = "en"
 
+        # Optional IANA time zone for cities outside India (e.g. "America/New_York").
+        # Absent/invalid -> unchanged IST behaviour.
+        tz = _valid_tz(data.get("timezone") or data.get("tz"))
+
         if not date_str:
             print(">> Returning today & tomorrow")
-            return jsonify(today_and_tomorrow(lat, lon, language))
+            return jsonify(today_and_tomorrow(lat, lon, language, tz=tz))
 
         try:
             custom_date = datetime.strptime(date_str, "%Y-%m-%d").date()
@@ -98,8 +113,8 @@ def api_panchang():
         print(">> Selected Date:", custom_date, "| Next:", next_day)
 
         result = {
-            "selected_date": calculate_panchang(custom_date, lat, lon, language),
-            "next_date": calculate_panchang(next_day, lat, lon, language)
+            "selected_date": calculate_panchang(custom_date, lat, lon, language, tz=tz),
+            "next_date": calculate_panchang(next_day, lat, lon, language, tz=tz)
         }
 
         return jsonify(result)

@@ -592,7 +592,7 @@ def create_razorpay_order():
             # create_pending_order() already stored on this Order --
             # never recomputed from client input at any point.
             "amount": order.amount_paise,
-            "currency": (product.currency if product else "INR"),
+            "currency": (order.currency or (product.currency if product else "INR")),
             "receipt": f"order_{order.id}",
             "payment_capture": 1,
             "notes": notes,
@@ -630,7 +630,7 @@ def create_razorpay_order():
         return jsonify({
             "order_id": rp_order.get("id"),
             "internal_order_id": order.id,
-            "currency": rp_order.get("currency", "INR"),
+            "currency": rp_order.get("currency", order.currency or "INR"),
             # Paise -- matches Razorpay's own native unit and
             # Order.amount_paise exactly. See R6's own report for why
             # this deliberately does not reproduce the old, historically

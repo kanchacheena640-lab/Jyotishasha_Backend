@@ -253,7 +253,8 @@ def send_purchase_for_order(order_id: int, *, config: Optional[Dict[str, Any]] =
             return "skipped"
 
         product = db.session.get(ReportProduct, order.product)
-        currency = (product.currency if product is not None and product.currency else "INR")
+        currency = (getattr(order, "currency", None)
+                    or (product.currency if product is not None and product.currency else "INR"))
         event = build_purchase_event(
             order_id=order.id, product=order.product, amount_paise=int(order.amount_paise), currency=currency,
             email=order.email, phone=order.phone, event_time=paid_at,

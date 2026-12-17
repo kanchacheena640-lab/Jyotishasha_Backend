@@ -124,7 +124,7 @@ ORIGINAL_REPORT_CATEGORIES = {
 # metadata must never drop revenue nor break payment finalization.
 UNMAPPED_ORIGINAL_CATEGORY = "other"
 
-SUPPORTED_CURRENCIES = frozenset({"INR"})
+SUPPORTED_CURRENCIES = frozenset({"INR", "USD"})
 PAYMENT_PROVIDER = "RAZORPAY"
 SOURCE_PLATFORM = "web"
 
@@ -164,8 +164,9 @@ def build_purchase_measurement(order_id: Any) -> Optional[Dict[str, Any]]:
         if family_and_type is None:
             return None  # any other generator: out of scope
         product_family, report_type = family_and_type
-        if product.currency not in SUPPORTED_CURRENCIES:
-            _logger.warning("purchase_measurement: unsupported currency %r for Order.id=%s", product.currency, order.id)
+        order_currency = (getattr(order, "currency", None) or product.currency or "INR").upper()
+        if order_currency not in SUPPORTED_CURRENCIES:
+            _logger.warning("purchase_measurement: unsupported currency %r for Order.id=%s", order_currency, order.id)
             return None
 
         if product_family == FOCUSED_FAMILY:
@@ -186,7 +187,7 @@ def build_purchase_measurement(order_id: Any) -> Optional[Dict[str, Any]]:
         measurement: Dict[str, Any] = {
             "transaction_id": transaction_id_for_order(order.id),
             "value": _major_units(order.amount_paise),
-            "currency": product.currency,
+            "currency": order_currency,
             "item_id": order.product,
             "item_category": category,
             "product_family": product_family,

@@ -262,6 +262,17 @@ class PaymentFinalizationService:
             )
 
         captured_amount = payment_record.get("amount")
+        expected_currency = (getattr(order, "currency", None) or "INR").upper()
+        captured_currency = str(payment_record.get("currency") or expected_currency).upper()
+        if captured_currency != expected_currency:
+            log_payment_event(
+                "report_payment_amount_mismatch", status="CRITICAL", order_id=order.id,
+                error=f"captured_currency={captured_currency!r} expected={expected_currency!r}", **log_ctx,
+            )
+            return ReportPaymentFinalizationResult(
+                status=ReportPaymentFinalizationStatus.AMOUNT_MISMATCH, order_id=order.id,
+                message=f"Captured currency {captured_currency!r} does not match expected {expected_currency!r}.",
+            )
         if captured_amount != order.amount_paise:
             log_payment_event(
                 "report_payment_amount_mismatch", status="CRITICAL", order_id=order.id,

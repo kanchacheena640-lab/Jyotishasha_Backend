@@ -115,11 +115,13 @@ def _birth_line(order: Order) -> str:
 def customer_message(order: Order) -> tuple[str, str]:
     b = booking_summary(order)
     amount = (order.amount_paise or 0) // 100
+    usd = (getattr(order, "currency", None) or "INR").upper() == "USD"
+    sym_hi, sym_en = ("$", "$") if usd else ("₹", "Rs ")
     if (order.language or "en") == "hi":
         subject = f"परामर्श बुकिंग मिली: {b['astrologer']} (ऑर्डर #{order.id})"
         body = (
             f"नमस्ते {order.name},\n\n"
-            f"{b['astrologer']} के साथ आपकी परामर्श बुकिंग और ₹{amount} का भुगतान मिल गया है।\n\n"
+            f"{b['astrologer']} के साथ आपकी परामर्श बुकिंग और {sym_hi}{amount} का भुगतान मिल गया है।\n\n"
             f"पसंदीदा तारीख: {b['preferred_date']}\nपसंदीदा समय: {b['slot']} (IST)\n"
             f"आपका प्रश्न: {b['question']}\n\n"
             f"हमारी टीम 24 घंटे के भीतर कॉल या WhatsApp ({WHATSAPP_NUMBER}) पर आपका सही समय कन्फर्म करेगी। "
@@ -130,7 +132,7 @@ def customer_message(order: Order) -> tuple[str, str]:
         subject = f"Consultation booked with {b['astrologer']} (Order #{order.id})"
         body = (
             f"Hello {order.name},\n\n"
-            f"We have received your consultation booking with {b['astrologer']} and your payment of Rs {amount}.\n\n"
+            f"We have received your consultation booking with {b['astrologer']} and your payment of {sym_en}{amount}.\n\n"
             f"Preferred date: {b['preferred_date']}\nPreferred time: {b['slot']} (IST)\n"
             f"Your question: {b['question']}\n\n"
             f"Our team will confirm the exact time by call or WhatsApp ({WHATSAPP_NUMBER}) within 24 hours. "
@@ -143,9 +145,10 @@ def customer_message(order: Order) -> tuple[str, str]:
 def admin_message(order: Order) -> tuple[str, str]:
     b = booking_summary(order)
     amount = (order.amount_paise or 0) // 100
+    sym = "$" if (getattr(order, "currency", None) or "INR").upper() == "USD" else "Rs "
     subject = f"New consultation #{order.id}: {b['astrologer']} on {b['preferred_date']} {b['slot']}"
     body = (
-        f"New paid consultation (Rs {amount}). Please confirm the time with the customer.\n\n"
+        f"New paid consultation ({sym}{amount}). Please confirm the time with the customer.\n\n"
         f"Order: #{order.id}\nAstrologer: {b['astrologer']}\n"
         f"Preferred: {b['preferred_date']}, {b['slot']} IST\n\n"
         f"Customer: {order.name}\nPhone: {order.phone}\nEmail: {order.email}\n"
