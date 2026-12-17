@@ -49,6 +49,9 @@
   a { color: #5b2a86; }
   .disc { font-size: 8.5pt; color: #7a6e5c; margin-top: 5mm; border-top: 1px solid #ece5d8; padding-top: 2mm; }
   .pb { page-break-before: always; }
+  .flag { display: inline-block; font-size: 8pt; padding: 0 2mm; border-radius: 6px; font-weight: 700; background: #fde2c8; color: #8a4a00; margin-left: 1mm; }
+  .plan td.lab { font-weight: 700; color: #5b2a86; width: 34mm; }
+  td .mk { display: block; font-size: 7pt; font-weight: 700; color: #8a4a00; }
 </style>
 </head>
 <body>
@@ -72,18 +75,34 @@
 <table class="t">
   <tr><th>{{ t.date }}</th><th>{{ t.day }}</th><th>{{ t.time }}</th><th>{{ t.tithi_nak }}</th></tr>
   {% for d in top %}
-  <tr><td><b>{{ d.date }}</b> <span class="tag {{ d.status }}">{{ d.tag }}</span></td><td>{{ d.weekday }}</td>
+  <tr><td><b>{{ d.date }}</b> <span class="tag {{ d.status }}">{{ d.tag }}</span>{% for f in d.flags %}<span class="flag">{{ f }}</span>{% endfor %}</td><td>{{ d.weekday }}</td>
       <td><b>{{ d.first.time }}</b></td><td>{{ d.tithi_nak }}</td></tr>
   {% endfor %}
 </table>
 
+{% if plan %}
+<h2>{{ t.plan_h }}</h2>
+<table class="t plan">
+  {% for r in plan %}
+  <tr><td class="lab">{{ r.label }}</td><td><b>{{ r.date }}</b> · {{ r.weekday }}{% for f in r.flags %}<span class="flag">{{ f }}</span>{% endfor %}</td><td><b>{{ r.time }}</b></td></tr>
+  {% endfor %}
+</table>
+<div class="muted" style="margin-top:1mm">{{ t.plan_note }}</div>
+{% endif %}
+
+{% if not season %}
 <h2>{{ t.how }}</h2>
 <ul><li>{{ t.how1|safe }}</li><li>{{ t.how2|safe }}</li><li>{{ t.how3|safe }}</li></ul>
+{% endif %}
+{% if season %}
+<h2>{{ t.season_h }}</h2>
+<ul>{% for x in season %}<li>{{ x|safe }}</li>{% endfor %}</ul>
+{% endif %}
 
 <h2 class="pb">{{ t.detail }}</h2>
 {% for d in top %}
 <div class="card {{ d.status }}">
-  <h3>{{ d.date }} · {{ d.weekday }} <span class="tag {{ d.status }}">{{ d.tag }}</span></h3>
+  <h3>{{ d.date }} · {{ d.weekday }} <span class="tag {{ d.status }}">{{ d.tag }}</span>{% for f in d.flags %}<span class="flag">{{ f }}</span>{% endfor %}</h3>
   <div class="muted">{{ d.site }}</div>
   {% for w in d.windows %}
   <div class="win">
@@ -107,7 +126,7 @@
   <div class="mt">{{ m.title }}</div>
   <table class="cal">
     <tr>{% for h in week_head %}<th>{{ h }}</th>{% endfor %}</tr>
-    {% for wk in m.weeks %}<tr>{% for c in wk %}<td class="{{ c.status }}"><span class="n">{{ c.day }}</span>{{ c.time }}</td>{% endfor %}</tr>{% endfor %}
+    {% for wk in m.weeks %}<tr>{% for c in wk %}<td class="{{ c.status }}"><span class="n">{{ c.day }}</span>{{ c.time }}{% if c.mark %}<span class="mk">{{ c.mark }}</span>{% endif %}</td>{% endfor %}</tr>{% endfor %}
   </table>
 </div>{% endfor %}
 </div>
@@ -116,7 +135,7 @@
 <table class="t">
   <tr><th>{{ t.date }}</th><th>{{ t.day }}</th><th>{{ t.time }}</th><th>{{ t.tithi_nak }}</th></tr>
   {% for d in good %}
-  <tr><td>{{ d.date }} <span class="tag {{ d.status }}">{{ d.tag }}</span></td><td>{{ d.weekday }}</td><td>{{ d.first.time }}</td><td>{{ d.tithi_nak }}</td></tr>
+  <tr><td>{{ d.date }} <span class="tag {{ d.status }}">{{ d.tag }}</span>{% for f in d.flags %}<span class="flag">{{ f }}</span>{% endfor %}</td><td>{{ d.weekday }}</td><td>{{ d.first.time }}</td><td>{{ d.tithi_nak }}</td></tr>
   {% endfor %}
 </table>
 
@@ -125,6 +144,20 @@
 <div class="avoid-row"><b>{{ reason }}:</b> {{ dates|join(', ') }}</div>
 {% endfor %}
 
+{% if bonus %}
+<h2>{{ t.bonus_h }}</h2>
+<div class="muted" style="margin-bottom:2mm">{{ t.bonus_note }}</div>
+<table class="t">
+  {% for label, rows in bonus %}{% for d in rows %}
+  <tr><td>{% if loop.first %}<b>{{ label }}</b>{% endif %}</td><td><b>{{ d.date }}</b> · {{ d.weekday }}</td><td><b>{{ d.first.time }}</b></td><td>{{ d.tithi_nak }}</td></tr>
+  {% endfor %}{% endfor %}
+</table>
+{% endif %}
+
+{% if season %}
+<h2>{{ t.how }}</h2>
+<ul><li>{{ t.how1|safe }}</li><li>{{ t.how2|safe }}</li><li>{{ t.how3|safe }}</li></ul>
+{% endif %}
 <h2>{{ t.tips }}</h2>
 <ul>{% for x in t.tip_list %}<li>{{ x }}</li>{% endfor %}</ul>
 

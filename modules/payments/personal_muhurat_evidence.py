@@ -26,9 +26,20 @@ FIXED = {1, 4, 7, 10}       # Taurus, Leo, Scorpio, Aquarius (sthir)
 # activity -> (product slug, rules file, window days, preferred lagna set, lagna kind)
 ACTIVITIES = {
     "vehicle": ("vehicle_purchase_muhurat_report", "vehicle", 60, MOVABLE, "movable"),
+    "property": ("property_purchase_muhurat_report", "property", 60, FIXED, "fixed"),
+    # internal only (bonus dates inside the property report, not products)
+    "bhoomi_pujan": (None, "bhoomi_pujan", 120, FIXED, "fixed"),
+    "grah_pravesh": (None, "grah_pravesh", 120, FIXED, "fixed"),
 }
 # product slug -> activity (used by order validation and tasks.py routing)
-PRODUCT_ACTIVITIES = {v[0]: k for k, v in ACTIVITIES.items()}
+PRODUCT_ACTIVITIES = {v[0]: k for k, v in ACTIVITIES.items() if v[0]}
+# Kharmas (Sun in Sagittarius/Pisces) and Panchak (Moon in Aquarius/Pisces) are marked for home/land work:
+# such a day is never "best", and the top dates prefer days without them.
+SEASON_CHECK = {"property", "bhoomi_pujan", "grah_pravesh"}
+KHARMAS_SUN_SIGNS = {8, 11}
+PANCHAK_MOON_SIGNS = {10, 11}
+REGISTRY_HOURS = (10 * 60, 17 * 60 + 30)   # registry offices: sign inside working hours
+BONUS_DATES = 3
 SITE_GOOD_SCORE = 4
 TOP_DATES = 5
 TOP_MIN_GAP_DAYS = 3
@@ -96,6 +107,37 @@ def _windows(d, p, lat, lon, b_nak, b_sign, preferred, positions_fn, rejected) -
     return keep[:3]
 
 
+def _in_hours(w: dict) -> bool:
+    return REGISTRY_HOURS[0] <= _hm(w["start"]) and _hm(w["end"]) <= REGISTRY_HOURS[1]
+
+
+def _plan(out_days: list, top: list) -> dict:
+    """Token/bayana -> registry -> possession, each on its own good day (registry inside office hours)."""
+    def clean(x):
+        return not (x["kharmas"] or x["panchak"])
+
+    cands = [x for x in top if any(_in_hours(w) for w in x["windows"])]
+    cands.sort(key=lambda x: (not clean(x), -x["total"]))
+    if not cands:
+        cands = sorted([x for x in out_days if x["status"] != "avoid" and any(_in_hours(w) for w in x["windows"])],
+                       key=lambda x: (not clean(x), -x["total"]))
+    if not cands:
+        return {}
+    reg = cands[0]
+    reg_w = max((w for w in reg["windows"] if _in_hours(w)), key=lambda w: w["score"])
+    good = [x for x in out_days if x["status"] != "avoid"]
+
+    def pick(pool):
+        pool = sorted(pool, key=lambda x: (not clean(x), x["date"]))
+        return pool[0] if pool else None
+
+    token = pick([x for x in good if x["date"] < reg["date"]])
+    poss = pick([x for x in good if x["date"] > reg["date"]])
+    view = lambda x, w=None: x and {"date": x["date"], "weekday": x["weekday"], "window": w or x["windows"][0],
+                                    "kharmas": x["kharmas"], "panchak": x["panchak"]}
+    return {"token": view(token), "registry": view(reg, reg_w), "possession": view(poss)}
+
+
 def build_personal_muhurat_evidence(activity: str, dob: str, tob: str, lat: float, lon: float,
                                     start: Optional[date] = None, days: Optional[int] = None,
                                     panchang_fn: Optional[Callable] = None,
@@ -128,9 +170,14 @@ def build_personal_muhurat_evidence(activity: str, dob: str, tob: str, lat: floa
         tithi_bad = _tithi_bad(p["tithi"]["number"], rules.get("avoid_tithis"))
         nak_bad = p["nakshatra"]["name"] in rules.get("avoid_nakshatras", [])
         day_bad = p["weekday"] in rules.get("avoid_weekdays", [])
+        kharmas = panchak = False
+        if activity in SEASON_CHECK:
+            noon = _planets(positions_fn(d.isoformat(), "12:00", lat, lon))
+            kharmas = sign_index(noon["Sun"]["sign"]) in KHARMAS_SUN_SIGNS
+            panchak = sign_index(noon["Moon"]["sign"]) in PANCHAK_MOON_SIGNS
         if not wins or tithi_bad or nak_bad or day_bad:
             status = "avoid"
-        elif site_score >= SITE_GOOD_SCORE:
+        elif site_score >= SITE_GOOD_SCORE and not (kharmas or panchak):
             status = "best"
         else:
             status = "ok"
@@ -138,8 +185,8 @@ def build_personal_muhurat_evidence(activity: str, dob: str, tob: str, lat: floa
             "date": d.isoformat(), "weekday": p["weekday"], "tithi": p["tithi"]["name"],
             "tithi_number": p["tithi"]["number"], "nakshatra": p["nakshatra"]["name"],
             "site_score": site_score, "tithi_bad": tithi_bad, "nak_bad": nak_bad, "day_bad": day_bad,
-            "status": status, "windows": wins, "rejected": rejected,
-            "total": site_score + (wins[0]["score"] if wins else -99),
+            "status": status, "windows": wins, "rejected": rejected, "kharmas": kharmas, "panchak": panchak,
+            "total": site_score + (wins[0]["score"] if wins else -99) - (2 if kharmas or panchak else 0),
         })
 
     best = sorted([x for x in out_days if x["status"] == "best"], key=lambda x: -x["total"])
@@ -163,9 +210,37 @@ def build_personal_muhurat_evidence(activity: str, dob: str, tob: str, lat: floa
             break
         if x not in top:
             top.append(x)
+    # few "best" days (e.g. Kharmas): fill with "ok" days, cleaner and higher scored first
+    oks = sorted([x for x in out_days if x["status"] == "ok"],
+                 key=lambda x: (x.get("kharmas") or x.get("panchak"), -x["total"]))
+    for x in oks:
+        if len(top) >= TOP_DATES:
+            break
+        dx = date.fromisoformat(x["date"])
+        if x not in top and all(abs((dx - date.fromisoformat(t["date"])).days) >= TOP_MIN_GAP_DAYS for t in top):
+            top.append(x)
     top.sort(key=lambda x: x["date"])
 
-    return {
+    extra = {}
+    if activity == "property":
+        extra["plan"] = _plan(out_days, top)
+        for bonus in ("bhoomi_pujan", "grah_pravesh"):
+            reg = (extra["plan"].get("registry") or {}).get("date")
+            bstart = date.fromisoformat(reg) + timedelta(days=1) if reg else start
+            bev = build_personal_muhurat_evidence(bonus, dob, tob, lat, lon, start=bstart,
+                                                  panchang_fn=panchang_fn, positions_fn=positions_fn)
+            good = sorted([x for x in bev["days"] if x["status"] == "best"], key=lambda x: -x["total"])
+            good = good or sorted([x for x in bev["days"] if x["status"] == "ok"], key=lambda x: -x["total"])
+            pick: list = []
+            for x in good:          # spread out: at least 10 days apart
+                dx = date.fromisoformat(x["date"])
+                if all(abs((dx - date.fromisoformat(t["date"])).days) >= 10 for t in pick):
+                    pick.append(x)
+                if len(pick) >= BONUS_DATES:
+                    break
+            extra[bonus] = sorted(pick, key=lambda x: x["date"])
+
+    return {**extra,
         "product": slug, "activity": activity, "lagna_kind": lagna_kind,
         "person": {"nakshatra": b_nak, "pada": int(bp["Moon"]["pada"]), "moon_sign": b_sign},
         "start": start.isoformat(), "end": (start + timedelta(days=days - 1)).isoformat(), "window_days": days,

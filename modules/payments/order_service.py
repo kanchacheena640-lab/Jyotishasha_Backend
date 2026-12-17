@@ -156,7 +156,7 @@ LAL_KITAB_VARSHPHAL_SLUG = "lal_kitab_varshphal_2027"
 BABY_DELIVERY_DATE_SLUG = "baby_delivery_date_report"
 MOTHER_MIN_AGE_DAYS = 14 * 365
 # Personal purchase muhurat (vehicle): Tara/Chandra bal + lagna need the buyer's birth time + place.
-PERSONAL_MUHURAT_SLUGS = ("vehicle_purchase_muhurat_report",)
+PERSONAL_MUHURAT_SLUGS = ("vehicle_purchase_muhurat_report", "property_purchase_muhurat_report")
 BABY_MAX_AGE_DAYS = 5 * 366
 LOVE_PREMIUM_PRIMARY_REQUIRED_FIELDS = (
     "name", "email", "dob", "tob", "pob", "latitude", "longitude",

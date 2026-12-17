@@ -41,5 +41,7 @@ PRODUCT_PRICES = {
     "baby_delivery_date_report": 199,
     # Vehicle purchase muhurat by the buyer's Kundali -- seeded at Rs99 by migration e4b8c2d6f1a3.
     "vehicle_purchase_muhurat_report": 99,
+    # Property purchase + registry muhurat by the buyer's Kundali -- seeded at Rs99 by migration f7a1c3e5b9d2.
+    "property_purchase_muhurat_report": 99,
     # Add more here...
 }
