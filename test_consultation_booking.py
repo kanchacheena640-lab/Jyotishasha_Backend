@@ -25,7 +25,7 @@ from modules.payments.report_product_registry import ReportProduct  # noqa: E402
 
 MARKER = "consult-test-"
 PRICES = {"consultation_shiksha_sharma": 4999, "consultation_abhinav_dubey": 2100,
-          "consultation_mohini_bhardwaj": 2100}
+          "consultation_mohini_bhardwaj": 2100, "consultation_quick_call": 499}
 
 
 def payload(**over):
@@ -166,6 +166,106 @@ class ConsultationBookingTest(unittest.TestCase):
         res = app.test_client().post("/api/razorpay-order", json=payload(slot="nope"))
         self.assertEqual(res.status_code, 400)
 
+
+
+
+class QuickCallTest(unittest.TestCase):
+    """Rs499 / $12 quick call: exact 20-min IST slots, prepaid, one booking per slot."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.ctx = app.app_context()
+        cls.ctx.push()
+        if ReportProduct.query.get("consultation_quick_call") is None:
+            db.session.add(ReportProduct(report_slug="consultation_quick_call", name="quick", price=499, currency="INR",
+                                         active=True, generator="consultation_v1",
+                                         prompt_template_id="consultation_quick_call", delivery_type="EMAIL_BOOKING"))
+            db.session.commit()
+
+    @classmethod
+    def tearDownClass(cls):
+        Order.query.filter(Order.email.like(MARKER + "%")).delete(synchronize_session=False)
+        db.session.commit()
+        cls.ctx.pop()
+
+    def setUp(self):
+        Order.query.filter(Order.product == "consultation_quick_call").delete(synchronize_session=False)
+        db.session.commit()
+        self.day = (booking.now_ist().date() + timedelta(days=2)).isoformat()
+
+    def quick(self, **over):
+        base = dict(product="consultation_quick_call", preferred_date=self.day, slot="10:20", question="")
+        base.update(over)
+        return payload(**base)
+
+    def test_slot_grid(self):
+        keys = booking.quick_slot_keys()
+        self.assertEqual(keys[0], "10:00")
+        self.assertEqual(keys[-1], "19:40")
+        self.assertEqual(len(keys), 30)
+        self.assertEqual(booking.quick_slot_label("12:40"), "12:40 PM - 1:00 PM")
+
+    def test_order_price_and_exact_slot(self):
+        order = OrderService().create_pending_order(self.quick())
+        self.assertEqual(order.amount_paise, 49900)
+        self.assertTrue(order.partner_payload["exact_slot"])
+        self.assertEqual(booking.booking_summary(order)["slot"], "10:20 AM - 10:40 AM")
+
+    def test_paid_slot_cannot_be_booked_again_and_shows_unavailable(self):
+        order = OrderService().create_pending_order(self.quick())
+        order.status = order.payment_status = "PAID"
+        db.session.commit()
+        with self.assertRaises(OrderValidationError):
+            OrderService().create_pending_order(self.quick())
+        from datetime import date as d
+        slots = {s["key"]: s["available"] for s in booking.quick_slots_for(d.fromisoformat(self.day))}
+        self.assertFalse(slots["10:20"])
+        self.assertTrue(slots["10:40"])
+
+    def test_unpaid_checkout_holds_slot_briefly(self):
+        order = OrderService().create_pending_order(self.quick())
+        with self.assertRaises(OrderValidationError):
+            OrderService().create_pending_order(self.quick())
+        from datetime import datetime as dt
+        order.created_at = dt.utcnow() - timedelta(minutes=booking.PENDING_HOLD_MINUTES + 1)
+        db.session.commit()
+        OrderService().create_pending_order(self.quick())  # hold expired -> bookable
+
+    def test_rejects_past_lead_and_off_grid(self):
+        from datetime import date as d, datetime as dt
+        now = dt(2027, 1, 5, 12, 0)
+        slots = {s["key"]: s["available"] for s in booking.quick_slots_for(d(2027, 1, 5), now)}
+        self.assertFalse(slots["13:40"])   # < 2 hours notice
+        self.assertTrue(slots["14:00"])
+        for bad in (self.quick(slot="10:10"), self.quick(slot="20:00"),
+                    self.quick(preferred_date=(booking.now_ist().date() - timedelta(days=1)).isoformat()),
+                    self.quick(preferred_date=(booking.now_ist().date() + timedelta(days=31)).isoformat())):
+            with self.subTest(p=bad), self.assertRaises(OrderValidationError):
+                OrderService().create_pending_order(bad)
+
+    def test_usd_price_is_12(self):
+        from modules.payments.geo_pricing import resolve_charge
+        product = ReportProduct.query.get("consultation_quick_call")
+        with patch.dict(os.environ, {"USD_CHECKOUT_ENABLED": "true"}):
+            self.assertEqual(resolve_charge(product, "USD"), ("USD", 1200))
+
+    def test_emails_say_exact_time(self):
+        order = OrderService().create_pending_order(self.quick(language="hi"))
+        order.status = order.payment_status = "PAID"
+        db.session.commit()
+        sent = []
+        with patch.dict(os.environ, {"CONSULTATION_ADMIN_EMAIL": "admin@example.com"}):
+            booking.route_consultation_booking(order.id, send_fn=lambda to, s, b: sent.append((to, s, b)))
+        self.assertIn("QUICK CALL", sent[0][2])
+        self.assertIn("10:20 AM - 10:40 AM", sent[1][2])
+        self.assertIn("15-20 मिनट", sent[1][2])
+        self.assertNotIn("24 घंटे", sent[1][2])
+
+    def test_slots_endpoint(self):
+        res = app.test_client().get(f"/api/consultation/quick-slots?date={self.day}")
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(len(res.get_json()["slots"]), 30)
+        self.assertEqual(app.test_client().get("/api/consultation/quick-slots?date=x").status_code, 400)
 
 if __name__ == "__main__":
     unittest.main()
