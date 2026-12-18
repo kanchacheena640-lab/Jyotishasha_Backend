@@ -132,16 +132,20 @@ def _score_and_reasons(p, rules):
 
     t_name = p["tithi"]["name"]
     t_num = p["tithi"]["number"]
+    # Rule files list tithis by their number inside a paksha (1-15, 30 = Amavasya). The Panchang numbers
+    # Krishna paksha 16-29, so Krishna Ashtami (23) must be read as 8 and Krishna Navami (24) as 9; before
+    # this they counted as "neutral" on every muhurat page. 15 stays Purnima only, 30 stays Amavasya.
+    rule_num = t_num - 15 if 15 < t_num < 30 else t_num
     w = p["weekday"]
     nk = p["nakshatra"]["name"]
     yoga = p["yoga"]["name"]
     karan = p["karan"]["name"]
 
     # ---- TITHI ----
-    if t_num in rules.get("allowed_tithis", []):
+    if rule_num in rules.get("allowed_tithis", []):
         score += 2
         reasons.append(f"Tithi {t_name} allowed")
-    elif t_num in rules.get("avoid_tithis", []):
+    elif rule_num in rules.get("avoid_tithis", []):
         score -= 3
         reasons.append(f"Tithi {t_name} avoided")
     else:
