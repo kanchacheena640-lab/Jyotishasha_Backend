@@ -364,13 +364,14 @@ class ReconciliationService:
             order_id=order_id, resumed=True, decision=decision, task_id=dispatch.task_id,
         )
 
-    def retry_delivery(self, order_id: int) -> ReconciliationResumeResult:
+    def retry_delivery(self, order_id: int, *, allow_not_attempted: bool = False) -> ReconciliationResumeResult:
         """Retry a FAILED paid-report delivery without creating business rows.
 
         A usable temporary PDF takes the email-only path. If it has vanished,
         the existing atomic Ready -> Processing regeneration path recreates it.
         FAILED -> SENDING is the concurrency claim for the email-only decision.
         """
+        allowed_statuses = ("FAILED", "NOT_ATTEMPTED") if allow_not_attempted else ("FAILED",)
         order = Order.query.get(order_id)
         if order is None:
             return ReconciliationResumeResult(
@@ -380,7 +381,7 @@ class ReconciliationService:
             order.payment_status != "PAID"
             or order.status != "PAID"
             or order.report_stage != "Ready"
-            or order.email_status != "FAILED"
+            or order.email_status not in allowed_statuses
         ):
             decision = ReconciliationDecision(
                 order_id=order_id,
@@ -390,7 +391,7 @@ class ReconciliationService:
             )
             return ReconciliationResumeResult(order_id=order_id, resumed=False, decision=decision)
 
-        if not self._try_acquire_delivery_ownership(order_id):
+        if not self._try_acquire_delivery_ownership(order_id, order.email_status):
             decision = ReconciliationDecision(
                 order_id=order_id,
                 report_stage="Ready",
@@ -403,7 +404,7 @@ class ReconciliationService:
         pdf_path = claimed.pdf_url if claimed is not None else None
         if pdf_artifact_is_usable(pdf_path):
             try:
-                deliver_generated_report(order_id, pdf_path)
+                deliver_generated_report(order_id, pdf_path, already_claimed=True)
             except Exception as exc:
                 decision = ReconciliationDecision(
                     order_id=order_id,
@@ -420,24 +421,38 @@ class ReconciliationService:
             )
             return ReconciliationResumeResult(order_id=order_id, resumed=True, decision=decision)
 
-        # The temporary artifact is unavailable. Keep the same Order/payment,
-        # release the email claim into the normal pre-attempt state, and use
-        # F2's atomic Ready -> Processing regeneration + mode-aware dispatch.
-        Order.query.filter_by(id=order_id, email_status="SENDING").update(
-            {"email_status": "NOT_ATTEMPTED"}, synchronize_session=False,
+        # No usable attachment in this process. Convert the owned delivery
+        # claim to a generation claim in one operation; do not expose a Ready
+        # / NOT_ATTEMPTED gap where a second worker could start sending.
+        updated = Order.query.filter_by(
+            id=order_id, status="PAID", payment_status="PAID",
+            report_stage="Ready", email_status="SENDING",
+        ).update(
+            {"report_stage": "Processing", "processing_started_at": datetime.utcnow(),
+             "email_status": "NOT_ATTEMPTED"},
+            synchronize_session=False,
         )
         db.session.commit()
-        result = self.regenerate(order_id)
-        if not result.resumed:
-            Order.query.filter_by(id=order_id).update(
-                {
-                    "email_status": "FAILED",
-                    "email_error": "Temporary PDF was unavailable and regeneration could not be dispatched.",
-                },
+        if updated != 1:
+            return ReconciliationResumeResult(
+                order_id=order_id, resumed=False, decision=self.inspect(order_id),
+            )
+        dispatch = self._dispatcher.dispatch_claimed(order_id)
+        resumed = dispatch.status == ReportGenerationDispatchStatus.DISPATCHED
+        if not resumed:
+            Order.query.filter_by(id=order_id, report_stage="Failed", email_status="NOT_ATTEMPTED").update(
+                {"email_status": "FAILED", "email_error": "ARTIFACT_UNAVAILABLE"},
                 synchronize_session=False,
             )
             db.session.commit()
-        return result
+        decision = ReconciliationDecision(
+            order_id=order_id, report_stage="Processing" if resumed else "Failed",
+            action=ReconciliationAction.RESUME_ALLOWED if resumed else ReconciliationAction.INVALID_STATE,
+            reason="Missing temporary PDF; regeneration dispatched." if resumed else "Regeneration not dispatched.",
+        )
+        return ReconciliationResumeResult(
+            order_id=order_id, resumed=resumed, decision=decision, task_id=dispatch.task_id,
+        )
 
     def _try_acquire_resume_ownership(self, order_id: int) -> bool:
         """
@@ -504,13 +519,13 @@ class ReconciliationService:
         db.session.commit()
         return rows_updated == 1
 
-    def _try_acquire_delivery_ownership(self, order_id: int) -> bool:
+    def _try_acquire_delivery_ownership(self, order_id: int, expected_email_status: str = "FAILED") -> bool:
         rows_updated = Order.query.filter_by(
             id=order_id,
             payment_status="PAID",
             status="PAID",
             report_stage="Ready",
-            email_status="FAILED",
+            email_status=expected_email_status,
         ).update(
             {"email_status": "SENDING", "email_last_attempt_at": datetime.utcnow()},
             synchronize_session=False,
