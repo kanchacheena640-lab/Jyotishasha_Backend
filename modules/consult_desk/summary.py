@@ -129,7 +129,7 @@ def _running(facts: dict, day: date) -> list:
 
 
 def evaluate(facts: dict, day: date) -> dict:
-    """area -> {"score", "signals": [{points, text, end}]} on a given day."""
+    """area -> {"score", "signals": [{points, text, end, rule}]} on a given day."""
     planets, houses = _by_name(facts), facts["houses"]
     lagna, moon = facts["lagna"]["sign"], facts["moon_sign"]
     trines = {houses[h - 1]["lord"] for h in (1, 5, 9)}
@@ -138,9 +138,9 @@ def evaluate(facts: dict, day: date) -> dict:
     for key, area in AREAS.items():
         h, signals = area["house"], []
 
-        def add(points: float, text: str, end: str | None = None) -> None:
+        def add(rule: str, points: float, text: str, end: str | None = None) -> None:
             if points:
-                signals.append({"points": points, "text": text, "end": end})
+                signals.append({"points": points, "text": text, "end": end, "rule": ("+" if points > 0 else "-") + rule})
 
         # 1. Dasha lords that own or sit in the house.
         for role, name, weight, end in _running(facts, day):
@@ -162,7 +162,8 @@ def evaluate(facts: dict, day: date) -> dict:
             if h in HARD_HOUSES:  # these houses bring their trouble up unless the planet is strong
                 share = -1.0 if share < 1.0 else 0.5 if h == 6 else -0.5
             extra = [w for w in words if w != f"{h} bhav me"]
-            add(weight * share, f"{PLANETS[name]} {role}: {', '.join(links + extra)}", end)
+            add(f"{role}.{name}.{'lord' if h in p['lord_of'] else 'in'}", weight * share,
+                f"{PLANETS[name]} {role}: {', '.join(links + extra)}", end)
 
         # 2. Slow transits, counted from the lagna.
         for name, stay in stays.items():
@@ -170,13 +171,13 @@ def evaluate(facts: dict, day: date) -> dict:
             where = f"{PLANETS[name]} gochar {SIGNS[stay['sign']]} me"
             if at == h:
                 if name == "Jupiter":
-                    add(-0.5 if h in HARD_HOUSES else 2.0, f"{where}, {h} bhav me", stay["end"])
+                    add("transit.Jupiter.in", -0.5 if h in HARD_HOUSES else 2.0, f"{where}, {h} bhav me", stay["end"])
                 elif name == "Saturn":
-                    add(2.0 if h in (6, 11) else -2.0, f"{where}, {h} bhav me", stay["end"])
+                    add("transit.Saturn.in", 2.0 if h in (6, 11) else -2.0, f"{where}, {h} bhav me", stay["end"])
                 else:
-                    add(1.0 if h in (6, 10, 11) else -1.5, f"{where}, {h} bhav me", stay["end"])
+                    add(f"transit.{name}.in", 1.0 if h in (6, 10, 11) else -1.5, f"{where}, {h} bhav me", stay["end"])
             elif name in ("Jupiter", "Saturn") and h in aspect_targets(name, at):
-                add(1.5 if name == "Jupiter" else -1.0, f"{where}, {h} bhav par drishti", stay["end"])
+                add(f"transit.{name}.aspect", 1.5 if name == "Jupiter" else -1.0, f"{where}, {h} bhav par drishti", stay["end"])
 
         # 3. Saturn from the Moon: sade sati and dhaiya.
         if "Saturn" in stays:
@@ -184,17 +185,17 @@ def evaluate(facts: dict, day: date) -> dict:
             from_moon = house_of_sign(moon, stay["sign"])
             phase = {12: "pehla", 1: "doosra", 2: "teesra"}.get(from_moon)
             if phase and key == "health":
-                add(-3.0, f"Sade sati ka {phase} charan", stay["end"])
+                add(f"sadesati.{from_moon}", -3.0, f"Sade sati ka {phase} charan", stay["end"])
             if from_moon == 4 and key in ("home", "health"):
-                add(-1.5, "Shani ki dhaiya, Chandra se 4 bhav", stay["end"])
+                add("dhaiya.4", -1.5, "Shani ki dhaiya, Chandra se 4 bhav", stay["end"])
             if from_moon == 8 and key in ("obstacles", "health"):
-                add(-1.5, "Shani ki dhaiya, Chandra se 8 bhav", stay["end"])
+                add("dhaiya.8", -1.5, "Shani ki dhaiya, Chandra se 8 bhav", stay["end"])
 
         # 4. The house itself in the birth chart.
         lord = planets[houses[h - 1]["lord"]]
         cond, words = planet_condition(lord, planets, houses)
         if h not in HARD_HOUSES and (cond >= 2 or cond < 0):
-            add(1.0 if cond >= 2 else -1.0,
+            add("birth.lord", 1.0 if cond >= 2 else -1.0,
                 f"Janm kundali: {h} bhav ka swami {PLANETS[lord['name']]} " + (", ".join(words) or "achchhe bhav me"))
         signals.sort(key=lambda s: -abs(s["points"]))
         out[key] = {"score": round(sum(s["points"] for s in signals), 2), "signals": signals}
@@ -249,6 +250,7 @@ def build_summary(facts: dict) -> dict:
             "until": dmy(change) if change else None,
             "why": [s["text"] + (f" ({dmy(s['end'])} tak)" if s["end"] else "") for s in signals if s["points"] * side > 0][:4],
             "against": [s["text"] for s in signals if s["points"] * side < 0][:2],
+            "rules": [s["rule"] for s in signals],
         }
 
     order = sorted(now, key=lambda k: now[k]["score"])
@@ -273,11 +275,13 @@ def build_summary(facts: dict) -> dict:
 
 
 def summary_for_prompt(summary: dict, checks: list) -> str:
-    """What the astrologer has already seen and what the client confirmed, for the AI."""
+    """What the astrologer has already seen and marked with the client, for the AI."""
     lines = ["FIRST READING BY FIXED RULES (already shown to the astrologer; the facts above decide if they disagree)"]
     for kind, title in (("issues", "Under pressure now"), ("good", "Supported now")):
         names = ", ".join(AREAS[r["id"]]["en"] for r in summary[kind])
         lines.append(f"- {title}: {names or 'nothing clear'}")
-    for c in checks:
-        lines.append(f"- Asked about trouble in {AREAS[c['id']]['en']}, the client said: {'yes' if c['answer'] == 'yes' else 'no'}")
+    answers = {c["id"]: c["answer"] for c in checks}
+    for kind, state in (("issues", "trouble"), ("good", "support")):
+        lines += [f"- Checked with the client: {state} in {AREAS[r['id']]['en']} is {'true' if answers[r['id']] == 'yes' else 'not true'}"
+                  for r in summary[kind] if r["id"] in answers]
     return "\n".join(lines)

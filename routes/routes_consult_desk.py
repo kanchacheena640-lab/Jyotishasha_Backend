@@ -2,10 +2,13 @@
 import re
 from datetime import datetime
 
-from flask import Blueprint, jsonify, request
+from flask import Blueprint, current_app, jsonify, request
+from sqlalchemy.exc import SQLAlchemyError
 
+from extensions import db
 from modules.consult_desk import service
 from modules.consult_desk.facts import build_facts
+from modules.consult_desk.marks import parse_mark, save_mark, tally
 from modules.consult_desk.prompt import LANGUAGES, build_prompt
 from modules.consult_desk.summary import AREAS, build_summary, summary_for_prompt
 from modules.consult_desk.topics import TOPICS, detect_topic
@@ -61,7 +64,13 @@ def consult_desk_ask():
         return _bad(str(exc))
     summary = build_summary(facts)
     if summary_only:
-        return jsonify({"facts": facts, "summary": summary, "prompt": None, "job_id": None}), 200
+        try:
+            marks = tally()
+        except SQLAlchemyError:  # the reading must not fail because of the record of marks
+            db.session.rollback()
+            current_app.logger.warning("consult_desk marks could not be read")
+            marks = None
+        return jsonify({"facts": facts, "summary": summary, "marks": marks, "prompt": None, "job_id": None}), 200
     checks = [{"id": c["id"], "answer": c["answer"]} for c in (data.get("checks") or [])
               if isinstance(c, dict) and c.get("id") in list(AREAS) and c.get("answer") in ("yes", "no")][:len(AREAS)] \
         if isinstance(data.get("checks"), list) else []
@@ -74,6 +83,16 @@ def consult_desk_ask():
             return _bad("Ek ghante ki limit puri ho gayi, thodi der baad try karo.", 429)
         body["job_id"] = service.start_job(build_prompt(facts, question, **args), facts)
     return jsonify(body), 200
+
+
+@routes_consult_desk.route("/admin/api/consult-desk/marks", methods=["POST"])
+@admin_or_bridge_required
+def consult_desk_mark():
+    mark = parse_mark(request.get_json(silent=True))
+    if mark is None:
+        return _bad("Nishaan save nahi hua.")
+    save_mark(mark)
+    return jsonify(tally()), 200
 
 
 @routes_consult_desk.route("/admin/api/consult-desk/<job_id>", methods=["GET"])

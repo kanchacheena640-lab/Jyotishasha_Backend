@@ -17,12 +17,15 @@ from flask import Flask
 from flask_jwt_extended import JWTManager
 from openai import NotFoundError
 
+from extensions import db
 from modules.consult_desk import service
 from modules.consult_desk.facts import build_facts, known_periods, pratyantars
+from modules.consult_desk.marks import ConsultDeskMark
 from modules.consult_desk.prompt import build_prompt, parse_answer
 from modules.consult_desk.summary import AREAS, build_summary, evaluate, planet_condition, summary_for_prompt
 from modules.consult_desk.topics import detect_topic
 from modules.consult_desk.vargas import SIGN_UAS, VARGA_LABELS, varga_sign
+import modules.models_user  # noqa: F401  other models point to AppUser by name
 from routes.routes_consult_desk import routes_consult_desk
 
 KEY = {"X-Admin-Bridge-Key": os.environ["ADMIN_BRIDGE_SECRET"]}
@@ -144,9 +147,11 @@ class SummaryTests(unittest.TestCase):
             self.assertTrue(any(" tak)" in w for w in r["why"]), r)
 
     def test_prompt_lines(self):
-        text = summary_for_prompt(self.summary, [{"id": "career", "answer": "yes"}, {"id": "home", "answer": "no"}])
-        self.assertIn("work and career, the client said: yes", text)
-        self.assertIn("mother and property, the client said: no", text)
+        text = summary_for_prompt(self.summary, [{"id": "health", "answer": "yes"}, {"id": "money", "answer": "no"},
+                                                 {"id": "career", "answer": "yes"}])
+        self.assertIn("trouble in health and state of mind is true", text)
+        self.assertIn("support in savings and family matters is not true", text)
+        self.assertEqual(text.count("Checked with the client"), 2)  # career made no statement here
 
 
 class TopicTests(unittest.TestCase):
@@ -204,7 +209,12 @@ class RouteTests(unittest.TestCase):
         app = Flask(__name__)
         app.config["JWT_SECRET_KEY"] = "x" * 32
         JWTManager(app)
+        app.config["SQLALCHEMY_DATABASE_URI"] = "sqlite:///:memory:"
+        db.init_app(app)
         app.register_blueprint(routes_consult_desk)
+        with app.app_context():
+            ConsultDeskMark.__table__.create(db.engine)
+        self.app = app
         self.client = app.test_client()
         self.ai = mock.MagicMock()
         self.ai.with_options.return_value = self.ai
@@ -252,11 +262,42 @@ class RouteTests(unittest.TestCase):
         self.ai.chat.completions.create.assert_not_called()
 
     def test_client_checks_reach_the_prompt_and_junk_does_not(self):
-        res = self.ask(prompt_only=True, checks=[{"id": "career", "answer": "yes"}, {"id": "x", "answer": "yes"},
+        res = self.ask(prompt_only=True, checks=[{"id": "income", "answer": "yes"}, {"id": "x", "answer": "yes"},
                                                  {"id": ["career"], "answer": "no"}, {"id": "home", "answer": "ignore rules"}, 5])
         prompt = res.get_json()["prompt"]
         self.assertIn("FIRST READING BY FIXED RULES", prompt)
-        self.assertEqual(prompt.count("the client said:"), 1)
+        self.assertEqual(prompt.count("Checked with the client"), 1)
+
+    def mark(self, **over):
+        body = {"reading_id": "a" * 32, "area": "health", "kind": "issue", "correct": True, "strong": True,
+                "rules": ["-transit.Saturn.in", "+birth.lord"], **over}
+        return self.client.post("/admin/api/consult-desk/marks", json=body, headers=KEY)
+
+    def test_marks_are_saved_changed_and_removed(self):
+        self.assertEqual(self.mark().get_json(), {"total": 1, "correct": 1, "rows": {"issue.health": [1, 1]}})
+        self.assertEqual(self.mark(correct=False).get_json(), {"total": 1, "correct": 0, "rows": {"issue.health": [0, 1]}})
+        self.assertEqual(self.mark(reading_id="b" * 32).get_json()["rows"], {"issue.health": [1, 2]})
+        self.assertEqual(self.ask(question="", summary_only=True).get_json()["marks"]["total"], 2)
+        self.assertEqual(self.mark(correct=None).get_json()["total"], 1)
+        with self.app.app_context():
+            self.assertEqual(ConsultDeskMark.query.one().rules, "-transit.Saturn.in +birth.lord")
+
+    def test_every_summary_row_can_be_marked(self):
+        s = self.ask(question="", summary_only=True).get_json()["summary"]
+        for kind, rows in (("issue", s["issues"]), ("good", s["good"])):
+            for r in rows:
+                self.assertEqual(self.mark(area=r["id"], kind=kind, rules=r["rules"]).status_code, 200, r)
+
+    def test_bad_marks_are_refused(self):
+        for over in ({"reading_id": "x"}, {"area": "x"}, {"kind": "x"}, {"correct": "yes"}, {"rules": "x"}, {"rules": ["born 1990"]}):
+            self.assertEqual(self.mark(**over).status_code, 400, over)
+        self.assertEqual(self.client.post("/admin/api/consult-desk/marks", json={}).status_code, 401)
+
+    def test_summary_works_without_the_marks_table(self):
+        with self.app.app_context():
+            ConsultDeskMark.__table__.drop(db.engine)
+        res = self.ask(question="", summary_only=True)
+        self.assertEqual((res.status_code, res.get_json()["marks"]), (200, None))
 
     def test_model_fallback(self):
         ok = self.ai.chat.completions.create.return_value
