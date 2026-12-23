@@ -1,7 +1,7 @@
 """Seed the Rs99 Mahadasha-Antardasha phase report product
 
 Revision ID: c5d9f2a7e1b4
-Revises: a1d5e9c3b7f2
+Revises: b7c2e4f6a8d1
 Create Date: 2026-12-24
 
 Adds ONE report_products row (generator standard_v1, routed in tasks.py by slug to
@@ -12,7 +12,7 @@ from alembic import op
 import sqlalchemy as sa
 
 revision = "c5d9f2a7e1b4"
-down_revision = "a1d5e9c3b7f2"
+down_revision = "b7c2e4f6a8d1"
 branch_labels = None
 depends_on = None
 
