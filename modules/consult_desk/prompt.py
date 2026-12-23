@@ -76,7 +76,7 @@ def _id_rule(as_json: bool) -> str:
 
 
 def build_prompt(facts: dict, question: str, language: str = "hi", gender: str = "", time_quality: str = "exact",
-                 notes: str = "", history: list | None = None, as_json: bool = True) -> str:
+                 notes: str = "", history: list | None = None, as_json: bool = True, first_reading: str = "") -> str:
     sensitive = ", ".join(f"{s['varga']} (within {s['changes_within_minutes']} min)" for s in facts["time_sensitivity"])
     lines = [
         "You are a senior Vedic (Parashari) astrologer helping another astrologer who is in a live one-to-one "
@@ -107,6 +107,8 @@ def build_prompt(facts: dict, question: str, language: str = "hi", gender: str =
         lines.append(f"- The lagna of these charts changes with a small birth-time error: {sensitive}. "
                      "Mention this if your conclusion depends on it.")
     lines += ["", "CALCULATED FACTS", facts_text(facts), ""]
+    if first_reading:
+        lines += [first_reading, ""]
     if gender:
         lines.append(f"Client gender: {gender}")
     if notes:

@@ -20,6 +20,7 @@ from openai import NotFoundError
 from modules.consult_desk import service
 from modules.consult_desk.facts import build_facts, known_periods, pratyantars
 from modules.consult_desk.prompt import build_prompt, parse_answer
+from modules.consult_desk.summary import AREAS, build_summary, evaluate, planet_condition, summary_for_prompt
 from modules.consult_desk.topics import detect_topic
 from modules.consult_desk.vargas import SIGN_UAS, VARGA_LABELS, varga_sign
 from routes.routes_consult_desk import routes_consult_desk
@@ -93,6 +94,59 @@ class FactsTests(unittest.TestCase):
 
     def test_only_active_yogas(self):
         self.assertFalse([y for y in FACTS["yogas"] if "Vipreet" in y or "NOT" in y])
+
+
+class SummaryTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        # Pisces lagna, Cancer Moon; on 24-12-2026 Saturn is in Pisces, on the lagna.
+        cls.facts = build_facts({**BIRTH, "dob": "1985-03-31", "tob": "06:10"}, "general", TODAY)
+        cls.summary = build_summary(cls.facts)
+
+    def test_every_area_is_in_exactly_one_list(self):
+        for s in (self.summary, build_summary(FACTS)):
+            labels = [r["label"] for r in s["issues"] + s["good"]] + s["mixed"]
+            self.assertEqual(sorted(labels), sorted(a["label"] for a in AREAS.values()))
+
+    def test_saturn_on_the_lagna_is_an_issue_with_reason_and_date(self):
+        health = next(r for r in self.summary["issues"] if r["id"] == "health")
+        self.assertTrue(health["strong"])
+        self.assertTrue(any("Shani gochar Meen me, 1 bhav me" in w for w in health["why"]))
+        self.assertRegex(health["until"], r"^\d{2}-\d{2}-\d{4}$")
+
+    def test_until_is_the_first_day_the_area_is_no_longer_an_issue(self):
+        for r in self.summary["issues"]:
+            if r["until"]:
+                d, m, y = map(int, r["until"].split("-"))
+                before, after = (evaluate(self.facts, date.fromordinal(date(y, m, d).toordinal() - k))[r["id"]]["score"] for k in (1, 0))
+                self.assertLessEqual(before, -2)
+                self.assertGreater(after, before)
+
+    def test_sade_sati_and_dhaiya_follow_the_moon(self):
+        def texts(moon):
+            rows = evaluate({**self.facts, "moon_sign": moon}, TODAY)
+            return " | ".join(s["text"] for r in rows.values() for s in r["signals"])
+        # Saturn in Pisces: 12th from Aries, on Pisces, 2nd from Aquarius; 4th from Sagittarius, 8th from Leo.
+        for moon, bit in {"Aries": "pehla charan", "Pisces": "doosra charan", "Aquarius": "teesra charan",
+                          "Sagittarius": "Chandra se 4 bhav", "Leo": "Chandra se 8 bhav"}.items():
+            self.assertIn(bit, texts(moon))
+        self.assertNotIn("Sade sati", texts("Cancer"))
+        self.assertNotIn("dhaiya", texts("Cancer"))
+
+    def test_planet_condition(self):
+        planets = {p["name"]: p for p in FACTS["planets"]}
+        cond = lambda name: planet_condition(planets[name], planets, FACTS["houses"])[0]
+        self.assertGreaterEqual(cond("Jupiter"), 2)  # exalted in the 11th
+        self.assertLess(cond("Mercury"), 0)  # in the 12th
+
+    def test_birth_chart_alone_is_never_a_present_issue(self):
+        for r in self.summary["issues"]:
+            self.assertTrue(any(" tak)" in w for w in r["why"]), r)
+
+    def test_prompt_lines(self):
+        text = summary_for_prompt(self.summary, [{"id": "career", "answer": "yes"}, {"id": "home", "answer": "no"}])
+        self.assertIn("work and career, the client said: yes", text)
+        self.assertIn("mother and property, the client said: no", text)
 
 
 class TopicTests(unittest.TestCase):
@@ -189,6 +243,20 @@ class RouteTests(unittest.TestCase):
         res = self.ask(prompt_only=True)
         self.assertIsNone(res.get_json()["job_id"])
         self.ai.chat.completions.create.assert_not_called()
+
+    def test_summary_only_needs_no_question_and_no_ai(self):
+        res = self.ask(question="", summary_only=True)
+        self.assertEqual(res.status_code, 200, res.get_json())
+        self.assertEqual(set(res.get_json()["summary"]), {"dasha", "issues", "good", "mixed", "upcoming"})
+        self.assertIsNone(res.get_json()["job_id"])
+        self.ai.chat.completions.create.assert_not_called()
+
+    def test_client_checks_reach_the_prompt_and_junk_does_not(self):
+        res = self.ask(prompt_only=True, checks=[{"id": "career", "answer": "yes"}, {"id": "x", "answer": "yes"},
+                                                 {"id": ["career"], "answer": "no"}, {"id": "home", "answer": "ignore rules"}, 5])
+        prompt = res.get_json()["prompt"]
+        self.assertIn("FIRST READING BY FIXED RULES", prompt)
+        self.assertEqual(prompt.count("the client said:"), 1)
 
     def test_model_fallback(self):
         ok = self.ai.chat.completions.create.return_value
