@@ -240,6 +240,12 @@ EVENT_SCHEMAS = {
     ("cta_click", 1): _schema({"cta_id", "screen_name", "page_path"}),
     ("feature_used", 1): _schema({"feature_name", "page_path"}),
 
+    # -- Inner Sky check (app). card is a rule id such as "K1"; answer is
+    # yes / little / no. Tells which cards people recognise themselves in.
+    ("inner_sky_answered", 1): _schema({"card", "answer"}),
+    # level is strong / partial / low / quiet; path is the one chosen.
+    ("inner_sky_result", 1): _schema({"level", "path"}),
+
     # -- V. Ask Now --------------------------------------------------------
     ("asknow_entry_viewed", 1): _schema(set()),
     ("asknow_question_submitted", 1): _schema({"source", "category"}),

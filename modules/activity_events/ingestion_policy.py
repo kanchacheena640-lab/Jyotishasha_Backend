@@ -104,6 +104,8 @@ CLIENT_INGESTIBLE_EVENTS = frozenset({
     "subscription_discovery_viewed",
     "notification_opened",
     "app_install_attributed",
+    "inner_sky_answered",
+    "inner_sky_result",
 })
 
 # Only these two events may carry an entity_type/entity_id pair, and only

@@ -13,6 +13,7 @@ codebase (EntitlementService is the only caller).
     Silver (Monthly/Yearly)    -> only the profile's selected section
     Gold (Monthly/Yearly)      -> all six sections
     Platinum (Yearly)          -> all six sections
+    Inner Sky (Monthly/Yearly) -> all six sections
 
 Silver/Gold/Platinum (Subscription Purchase System -- S11) are the
 real, finalized Google Play Console product lineup -- a new 3-tier
@@ -51,6 +52,8 @@ PLAN_SEGMENT_ACCESS = {
     "GOLD_MONTHLY": ACCESS_ALL,
     "GOLD_YEARLY": ACCESS_ALL,
     "PLATINUM_YEARLY": ACCESS_ALL,
+    "INNER_SKY_MONTHLY": ACCESS_ALL,
+    "INNER_SKY_YEARLY": ACCESS_ALL,
 }
 
 
