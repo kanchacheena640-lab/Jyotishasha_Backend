@@ -47,7 +47,7 @@ class KharmasPushTest(unittest.TestCase):
         content = build_event_content(SimpleNamespace(
             type=event["type"], name=event["name"], id=11, date=start_day))
         self.assertEqual(content["data"], {"type": "event", "event_id": "11", "screen": "kharmas"})
-        self.assertIn("jyotishasha.com/panchang/kharmas", content["body"])
+        self.assertIn("avoid", content["body"])
 
 
 if __name__ == "__main__":

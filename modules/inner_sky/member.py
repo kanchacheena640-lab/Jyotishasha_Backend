@@ -10,6 +10,13 @@ EVERY = timedelta(days=30)
 PLANS = {"INNER_SKY_MONTHLY", "INNER_SKY_YEARLY"}
 
 
+def member_profiles() -> list:
+    """Profile ids with a running paid plan."""
+    rows = CurrentEntitlement.query.filter(CurrentEntitlement.plan.in_(PLANS),
+                                           CurrentEntitlement.status.in_(("ACTIVE", "GRACE"))).all()
+    return [r.profile_id for r in rows]
+
+
 def grant_questions(user_id: int, profile_id: int) -> bool:
     """Adds a pack of five when a paying member's last one is 30 days old or more. True if added."""
     # The row lock makes two calls at the same moment wait for each other.

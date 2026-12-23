@@ -144,14 +144,10 @@ PANCHANG_AUTO_DISMISS_HOUR_IST = 17  # 5:00 PM
 
 
 # -------------------------------
-# 🔹 TIME SLOT (explicit, from GitHub Actions)
+# 🔹 TIME SLOT (explicit, from scripts/run_notifications.py)
 # -------------------------------
-# The scheduler never guesses morning/evening from the clock. GitHub
-# Actions is the single source of truth for which slot is running -- it
-# knows which of its two schedule entries fired (or which slot a manual
-# workflow_dispatch requested) and passes that through the
-# NOTIFICATION_SLOT environment variable (see .github/workflows/notifications.yml).
-# Anything other than an explicit "morning"/"evening" is treated as "skip".
+# The caller says which run this is through NOTIFICATION_SLOT; this module
+# never guesses it from the clock. Anything but "morning"/"evening" is "skip".
 def get_time_slot():
     slot = os.getenv("NOTIFICATION_SLOT", "").strip().lower()
 
@@ -434,12 +430,8 @@ def run_daily_event_job():
                                 if str(raw_event_id).isdigit() else None
                             )
                             if astro_event is not None:
-                                # `event`'s own content says "Tomorrow" only
-                                # for its evening-slot reminder
-                                # (build_event_content()); `panchak` carries
-                                # no today/tomorrow wording, so it always
-                                # uses the "valid through end of its own day"
-                                # rule. `transit` (N3) is now ALWAYS a T-1
+                                # `event` and `panchak` say "Tomorrow" in the
+                                # evening run. `transit` (N3) is ALWAYS a T-1
                                 # "tomorrow" framed notice (see
                                 # notification_builder.py's TRANSIT section --
                                 # it only ever selects a transit dated
@@ -449,7 +441,7 @@ def run_daily_event_job():
                                 is_forward_looking = (
                                     ntype == "transit"
                                     or (
-                                        ntype == "event"
+                                        ntype in ("event", "panchak")
                                         and get_relative_day(astro_event.date) == TOMORROW
                                     )
                                 )
@@ -461,6 +453,12 @@ def run_daily_event_job():
                             # happen -- defensive only) -- expires_at
                             # stays None, matching this notification's
                             # pre-N2 behavior rather than guessing.
+
+                        elif ntype == "inner_sky":
+                            # The month stays readable all month; the notice is news for a week.
+                            expires_at = expiry_for_same_day_notification(
+                                generated_on=datetime.now(IST).date() + timedelta(days=6),
+                            )
 
                         elif ntype == "dasha":
                             # Same-day "phase started today" announcement

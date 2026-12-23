@@ -4,30 +4,16 @@ from services.personalization_engine import (
     get_users_for_dasha_change,
     get_current_dasha_users
 )
-from services.relative_day import get_relative_day, TODAY, TOMORROW, YESTERDAY
+from services.relative_day import get_relative_day, TODAY, TOMORROW
+from services import push_texts
 from services.card_service import build_good_morning_card
-from datetime import date, timedelta
+from datetime import datetime, timedelta
 from models import AstroEvent
+from modules.inner_sky.member import member_profiles
+from services.relative_day import IST
 
-LINK_MAP = {
-    "ekadashi": "jyotishasha.com/ekadashi",
-    "pradosh": "jyotishasha.com/panchang/pradosh",
-    "kharmas": "jyotishasha.com/panchang/kharmas",
-    # future:
-    # "amavasya": "jyotishasha.com/amavasya",
-}
-
-# Body line for linked vrats; anything not listed keeps the original Ekadashi wording.
-LINK_DETAIL = {
-    "pradosh": "Pradosh Kaal aur Puja Muhurat jaane",
-    "kharmas": "Kharmas kab tak hai aur is dauran kaun se shubh kaam na karein, jaane",
-}
-
-_DAY_WORD = {
-    TODAY: "Today",
-    TOMORROW: "Tomorrow",
-    YESTERDAY: "Yesterday",
-}
+# Vrats with their own page in the app (data.screen); older apps ignore the key and open the generic event page.
+_SCREENS = ("ekadashi", "pradosh", "kharmas")
 
 # ---------------------------------------------------------------------------
 # N3 -- Personalized Planetary Transit content.
@@ -115,13 +101,13 @@ def build_transit_content(planet: str, house: int, lang: str):
     }
 
 
-def build_event_content(event):
+def build_event_content(event, lang="en"):
     """
     The single place that turns a vrat/festival AstroEvent into
     notification title/body/data -- used for both the personalized Bell
     (get_user_notifications' EVENT section) and the Step 5A topic
     broadcast (event_scheduler.py), so both always say the same thing.
-    Not user-specific: same event always produces the same content.
+    Not user-specific: same event and language always produce the same content.
 
     Today/Tomorrow/Yesterday wording comes from relative_day.py -- the
     one place that compares event.date to "now" -- never hand-rolled
@@ -136,37 +122,9 @@ def build_event_content(event):
     if event_type not in ["vrat", "festival"] or not event_id:
         return None
 
-    relative_day = get_relative_day(event_date)
-    day_word = _DAY_WORD.get(relative_day, "Today")
-
     name_lower = (event_name or "").lower()
-
-    link = None
-    screen = None
-    detail = "Vrat vidhi, mahatva aur Paran time jaane"
-    for key in LINK_MAP:
-        if key in name_lower:
-            link = LINK_MAP[key]
-            detail = LINK_DETAIL.get(key, detail)
-            # The app opens its native page for this vrat (data.screen);
-            # older apps ignore the key and keep the generic event page.
-            screen = key
-            break
-
-    if link:
-        body = f"""{event_name} {day_word} 🙏
-
-        {detail}
-        👉 Read Full Guide
-
-        {link}"""
-    else:
-        body = f"""{event_name} {day_word} 🙏
-
-        Is din ka vishesh mahatva hai
-        Niyamon ka dhyan rakhein"""
-
-    title = f"{event_name} {day_word}" if relative_day in _DAY_WORD else event_name
+    screen = next((k for k in _SCREENS if k in name_lower), None)
+    title, body = push_texts.event_text(event_name, get_relative_day(event_date), screen, lang)
 
     return {
         "title": title,
@@ -179,7 +137,7 @@ def build_event_content(event):
     }
 
 
-def build_panchang_content(event):
+def build_panchang_content(event, lang="en"):
     """
     The single place that turns the daily "panchang" AstroEvent into
     title/body/data -- used for both the Bell/push (get_user_notifications'
@@ -197,12 +155,8 @@ def build_panchang_content(event):
 
     good_morning = build_good_morning_card(meta) or {}
     times = good_morning.get("meta", {})
-    tithi_name = (meta.get("tithi") or {}).get("name") or "Not available"
-
-    body = (
-        f"Today's Tithi: {tithi_name}\n"
-        f"Best Time (Shubh): {times.get('abhijit', 'Not available')}\n"
-        f"Avoid Time (Ashubh): {times.get('rahu_kaal', 'Not available')}"
+    title, body = push_texts.panchang_text(
+        (meta.get("tithi") or {}).get("name"), times.get("abhijit"), times.get("rahu_kaal"), lang,
     )
 
     data = {
@@ -213,7 +167,7 @@ def build_panchang_content(event):
         data["date"] = str(event_date)
 
     return {
-        "title": "🌅 Today's Panchang",
+        "title": title,
         "body": body,
         "data": data
     }
@@ -243,6 +197,7 @@ def build_personalization_context(events):
         "transit": {},        # event_id -> {user_id: [{"planet", "house"}, ...]}
         "dasha_pre": None,    # {user_id: [{"mahadasha", "antardasha", "start_date"}, ...]}
         "dasha_today": None,  # {user_id: [{"mahadasha", "antardasha"}, ...]}
+        "new_month": {},      # {user_id: date} -- Inner Sky members, only on the morning of the 1st
         "panchak_running": {},  # panchak event_id -> bool (row exists for event.date - 1)
     }
 
@@ -286,6 +241,13 @@ def build_personalization_context(events):
     except Exception as e:
         print(f"❌ Dasha start precompute error: {str(e)} (per-user fallback)")
 
+    today = datetime.now(IST).date()
+    if today.day == 1 and os.getenv("NOTIFICATION_SLOT", "").strip().lower() == "morning":
+        try:
+            context["new_month"] = {profile_id: today for profile_id in member_profiles()}
+        except Exception as e:
+            print(f"❌ Inner Sky members error: {str(e)} (no month notice)")
+
     for event in events:
         try:
             event_type = getattr(event, "type", None)
@@ -322,6 +284,8 @@ def get_user_notifications(user, events, *, context=None):
 
     final_notifications = []
     seen = set()
+    # Unset or unknown is English (AppUser.lang), never device guesswork.
+    lang = push_texts.lang_of(user)
 
     # ---------------------------
     # 🔹 EVENT (VRAT / FESTIVAL) -- sole owner of AstroEvent notifications
@@ -354,7 +318,7 @@ def get_user_notifications(user, events, *, context=None):
         if slot not in ("morning", "evening"):
             continue
 
-        content = build_event_content(event)
+        content = build_event_content(event, lang)
         if not content:
             continue
 
@@ -424,16 +388,6 @@ def get_user_notifications(user, events, *, context=None):
                     continue
                 seen.add(event_id_str)
 
-                # Language: resolved once, deterministically, from the
-                # user's own persisted preference (modules/models_user.py::
-                # AppUser.lang, N3) -- never device guesswork. Unset/
-                # unrecognized values fall back to "en", matching this
-                # project's existing default (see routes_profile_bootstrap.py
-                # ::bootstrap_user_profile()'s own `data.get("lang", "en")`).
-                lang = (getattr(user, "lang", None) or "en").strip().lower()
-                if lang not in ("en", "hi"):
-                    lang = "en"
-
                 content = build_transit_content(u["planet"], u["house"], lang)
 
                 data = {
@@ -469,6 +423,10 @@ def get_user_notifications(user, events, *, context=None):
             if d["user"].id == user.id
         ]
 
+    # Once, in the morning: the send log is per slot, so without this both runs of the day would send it.
+    if os.getenv("NOTIFICATION_SLOT", "").strip().lower() == "evening":
+        t_minus_5_users = []
+
     for d in t_minus_5_users:
         event_id_str = f"dasha_pre_{user.id}_{d['mahadasha']}_{d['antardasha']}"
 
@@ -476,11 +434,13 @@ def get_user_notifications(user, events, *, context=None):
             continue
         seen.add(event_id_str)
 
+        title, body = push_texts.dasha_soon_text(d["mahadasha"], d["antardasha"], d["start_date"], lang)
         final_notifications.append({
-            "title": "⏳ Dasha Change Coming",
-            "body": f"5 din baad aapki {d['mahadasha']} - {d['antardasha']} dasha shuru hogi",
+            "title": title,
+            "body": body,
             "data": {
                 "type": "dasha_pre",
+                "screen": "dasha",
                 "event_id": event_id_str,
                 "mahadasha": d["mahadasha"],
                 "antardasha": d["antardasha"],
@@ -506,6 +466,9 @@ def get_user_notifications(user, events, *, context=None):
             if d["user"].id == user.id
         ]
 
+    if os.getenv("NOTIFICATION_SLOT", "").strip().lower() == "evening":
+        dasha_users = []
+
     for d in dasha_users:
         event_id_str = f"dasha_{user.id}_{d['mahadasha']}_{d['antardasha']}"
 
@@ -513,14 +476,32 @@ def get_user_notifications(user, events, *, context=None):
             continue
         seen.add(event_id_str)
 
+        title, body = push_texts.dasha_started_text(d["mahadasha"], d["antardasha"], lang)
         final_notifications.append({
-            "title": f"{d['mahadasha']} Dasha Update 🔮",
-            "body": f"{d['mahadasha']} - {d['antardasha']} phase शुरू हो गया है",
+            "title": title,
+            "body": body,
             "data": {
                 "type": "dasha",
+                "screen": "dasha",
                 "event_id": event_id_str,
                 "mahadasha": d["mahadasha"],
                 "antardasha": d["antardasha"]
+            }
+        })
+
+    # ---------------------------
+    # 🔹 INNER SKY -- the members' new month, on the morning of the 1st
+    # ---------------------------
+    if context is not None and user.id in context["new_month"]:
+        month = context["new_month"][user.id]
+        title, body = push_texts.month_text(month, lang)
+        final_notifications.append({
+            "title": title,
+            "body": body,
+            "data": {
+                "type": "inner_sky",
+                "screen": "inner_sky",
+                "event_id": f"{month:%Y_%m}",
             }
         })
 
@@ -530,11 +511,15 @@ def get_user_notifications(user, events, *, context=None):
     for event in events:
         try:
             event_type = getattr(event, "type", None)
-            event_name = getattr(event, "name", None)
             event_id = getattr(event, "id", None)
             event_date = getattr(event, "date", None)
 
             if event_type != "panchak" or not event_id or not event_date:
+                continue
+
+            # As for vrats: today's in the morning, tomorrow's in the evening.
+            due = TOMORROW if os.getenv("NOTIFICATION_SLOT", "").strip().lower() == "evening" else TODAY
+            if get_relative_day(event_date) != due:
                 continue
 
             # 🔥 Only notify on the FIRST day of this Panchak window.
@@ -559,12 +544,10 @@ def get_user_notifications(user, events, *, context=None):
                 continue
             seen.add(event_id_str)
 
+            title, body = push_texts.panchak_text(get_relative_day(event_date), lang)
             final_notifications.append({
-                "title": event_name or "Panchak Alert",
-                "body": f"""{event_name or "Panchak"} शुरू हो गया है 🙏
-
-        Is samay nirmaan, yatra aur mahatvapurn karyon se bachein
-        Niyamon ka dhyan rakhein""",
+                "title": title,
+                "body": body,
                 "data": {
                     "type": "panchak",
                     "event_id": str(event_id)
@@ -607,7 +590,7 @@ def get_user_notifications(user, events, *, context=None):
             if event_id_str in seen:
                 continue
 
-            content = build_panchang_content(event)
+            content = build_panchang_content(event, lang)
             if not content:
                 continue
 

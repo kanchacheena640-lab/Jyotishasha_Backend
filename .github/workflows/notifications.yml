@@ -15,15 +15,11 @@ name: Run Notification Cron
 # scoped --execution-id mode) -- unchanged, still the one manual entry
 # point.
 
-on:
-  schedule:
-    # 🕒 6:00 AM IST -> morning slot
-    - cron: "30 0 * * *"
-    # 🕒 5:00 PM IST -> Panchang dismiss slot
-    - cron: "30 11 * * *"
-    # 🕒 6:00 PM IST -> evening slot
-    - cron: "30 12 * * *"
+# The schedule itself now runs on Render too (jyotishasha-daily-notifications,
+# render.yaml): GitHub started it 5 to 8 hours late. This file is for a run by
+# hand only.
 
+on:
   workflow_dispatch:
     inputs:
       slot:
