@@ -43,5 +43,7 @@ PRODUCT_PRICES = {
     "vehicle_purchase_muhurat_report": 99,
     # Property purchase + registry muhurat by the buyer's Kundali -- seeded at Rs99 by migration f7a1c3e5b9d2.
     "property_purchase_muhurat_report": 99,
+    # Personal Mahadasha/Antardasha phase report -- seeded at Rs99 by migration c5d9f2a7e1b4.
+    "dasha_phase_report": 99,
     # Add more here...
 }

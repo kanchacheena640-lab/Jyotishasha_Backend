@@ -85,6 +85,16 @@ def delivery_message(order: Order) -> tuple[str, str]:
             "Your Best Time to Buy Land or a Home Report",
             f"Hello {order.name},\n\nPlease find attached your personalised property muhurat report: your top 5 dates with time, a token-registry-possession plan, Kharmas and Panchak marked, and Bhoomi Pujan and Grah Pravesh dates, all from your own Kundali.{invitation}\n\nWishing you a happy new home,\nTeam Jyotishasha",
         )
+    if order.product == "dasha_phase_report":
+        if (order.language or "en") == "hi":
+            return (
+                "आपकी महादशा-अंतर्दशा रिपोर्ट",
+                f"नमस्ते {order.name},\n\nआपकी व्यक्तिगत महादशा-अंतर्दशा रिपोर्ट इस ईमेल के साथ है। इसमें यह दौर आपके लिए क्या लाता है, जीवन के पाँच हिस्से, महीने दर महीने अच्छे दिन और सरल उपाय हैं।{invitation}\n\nधन्यवाद,\nटीम Jyotishasha",
+            )
+        return (
+            "Your Mahadasha-Antardasha Report",
+            f"Hello {order.name},\n\nPlease find attached your personal Mahadasha-Antardasha report: what this phase brings for you, five parts of life, good days month by month and simple remedies.{invitation}\n\nRegards,\nTeam Jyotishasha",
+        )
     if order.product == "lal_kitab_varshphal_2027":
         return (
             "Your Lal Kitab Varshphal 2027 Report",

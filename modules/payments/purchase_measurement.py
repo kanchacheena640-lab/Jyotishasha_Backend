@@ -117,6 +117,7 @@ ORIGINAL_REPORT_CATEGORIES = {
     "baby_delivery_date_report": "self",
     "vehicle_purchase_muhurat_report": "self",
     "property_purchase_muhurat_report": "self",
+    "dasha_phase_report": "self",
 }
 # Runtime safety net ONLY (never intended to be used): an original product that
 # somehow has no mapping above is still a real, PAID sale, so it is measured
