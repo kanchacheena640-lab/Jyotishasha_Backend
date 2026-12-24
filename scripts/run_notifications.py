@@ -25,6 +25,8 @@ def due_slot(args, now: datetime) -> str:
 def main() -> None:
     slot = due_slot(sys.argv[1:], datetime.now(timezone.utc))
     os.environ["NOTIFICATION_SLOT"] = slot
+    if os.getenv("RENDER"):  # set by Render on every service; there this is always the live database
+        os.environ.setdefault("ACTIVITY_EVENTS_ENVIRONMENT", "production")
     from services.event_scheduler import run_daily_event_job, run_panchang_dismiss_job
 
     (run_panchang_dismiss_job if slot == "dismiss_panchang" else run_daily_event_job)()

@@ -51,10 +51,14 @@ class NotificationsYmlCampaignCIsolationTests(unittest.TestCase):
         listed_minutes = {part.split('/')[0] for part in minute_field.split(',')}
         self.assertFalse(listed_minutes & {'0', '00', '15', '30', '45'})
 
-    def test_b_github_does_not_run_ab_slots_by_itself(self):
-        """The A/B slots run on Render (jyotishasha-daily-notifications); test_push_texts.py checks their hours."""
+    def test_b_original_ab_slots_are_byte_identical_never_altered(self):
+        """Hard requirement: 'Do NOT alter Panchang/Event business
+        timing just to accommodate Campaign C.'"""
         spec = _load()
-        self.assertNotIn('schedule', spec.get('on', spec.get(True)))
+        triggers = spec.get('on', spec.get(True))
+        crons = [entry['cron'] for entry in triggers['schedule']]
+        for original in ('30 0 * * *', '30 11 * * *', '30 12 * * *'):
+            self.assertIn(original, crons, f'original A/B cron {original!r} must be untouched')
 
     def test_c_workflow_dispatch_slot_input_unchanged(self):
         """The existing manual-trigger `slot` choice input (morning/

@@ -93,7 +93,7 @@ class Selection(unittest.TestCase):
 class Schedule(unittest.TestCase):
     def test_the_cron_hours_name_the_run(self):
         services = yaml.safe_load(open("render.yaml", encoding="utf-8"))["services"]
-        cron = next(s for s in services if s["name"] == "jyotishasha-daily-notifications")
+        cron = next(s for s in services if s["name"] == "daily-notifications")
         minute, hours = cron["schedule"].split()[:2]
         ist = {}
         for hour in hours.split(","):
@@ -107,10 +107,6 @@ class Schedule(unittest.TestCase):
         for args in ([], ["night"]):
             with self.assertRaises(SystemExit):
                 due_slot(args, noon)
-
-    def test_github_no_longer_runs_it_by_itself(self):
-        spec = yaml.safe_load(open(".github/workflows/notifications.yml", encoding="utf-8"))
-        self.assertEqual(list(spec[True]), ["workflow_dispatch"])  # yaml reads the key "on" as True
 
 
 if __name__ == "__main__":

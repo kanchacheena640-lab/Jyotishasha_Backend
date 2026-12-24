@@ -93,10 +93,10 @@ services:
         value: production
 
   # The daily notifications (6 AM, 5 PM panchang dismiss, 6 PM IST). GitHub's
-  # schedule started them 5 to 8 hours late, so it is switched off in
-  # .github/workflows/notifications.yml, which stays for a run by hand.
+  # schedule started them 5 to 8 hours late, so it stays only as
+  # a backup in .github/workflows/notifications.yml until this one is proven.
   - type: cron
-    name: jyotishasha-daily-notifications
+    name: daily-notifications
     env: python
     schedule: "30 0,11,12 * * *"
     buildCommand: pip install -r requirements.txt
