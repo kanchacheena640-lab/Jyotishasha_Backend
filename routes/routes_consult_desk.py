@@ -1,16 +1,12 @@
-"""Owner-only Consult Desk: birth details -> rule-based summary, then client's questions -> AI answers."""
+"""Owner-only Consult Desk: birth details -> charts and a one-paragraph AI reading, then client's questions -> AI answers."""
 import re
 from datetime import datetime
 
-from flask import Blueprint, current_app, jsonify, request
-from sqlalchemy.exc import SQLAlchemyError
+from flask import Blueprint, jsonify, request
 
-from extensions import db
 from modules.consult_desk import service
 from modules.consult_desk.facts import build_facts
-from modules.consult_desk.marks import parse_mark, save_mark, tally
-from modules.consult_desk.prompt import LANGUAGES, build_prompt
-from modules.consult_desk.summary import AREAS, build_summary, summary_for_prompt
+from modules.consult_desk.prompt import LANGUAGES, build_prompt, build_reading_prompt, parse_reading
 from modules.consult_desk.topics import TOPICS, detect_topic
 from modules.reviews import rate_limit
 from routes.routes_app_version import admin_or_bridge_required
@@ -20,6 +16,7 @@ routes_consult_desk = Blueprint("routes_consult_desk", __name__)
 
 MAX_HISTORY = 6
 HOURLY_LIMIT = 60
+LIMIT_MESSAGE = "Ek ghante ki limit puri ho gayi, thodi der baad try karo."
 
 
 def _bad(message: str, code: int = 400):
@@ -36,9 +33,9 @@ def consult_desk_ask():
     data = request.get_json(silent=True)
     if not isinstance(data, dict):
         return _bad("Request body missing.")
-    summary_only = data.get("summary_only") is True
+    reading = data.get("reading") is True
     question = _clean(data.get("question"), 1000)
-    if not question and not summary_only:
+    if not question and not reading:
         return _bad("Client ka sawal likho.")
     dob, tob = str(data.get("dob") or ""), str(data.get("tob") or "")[:5]
     try:
@@ -54,7 +51,7 @@ def consult_desk_ask():
         topic = detect_topic(question)
     gender = data.get("gender") if data.get("gender") in ("male", "female") else ""
     time_quality = "approx" if data.get("time_quality") == "approx" else "exact"
-    history = [{"question": _clean(h.get("question"), 300), "answer": _clean(h.get("answer"), 500)}
+    history = [{"question": _clean(h.get("question"), 300), "answer": _clean(h.get("answer"), 1500)}
                for h in (data.get("history") or []) if isinstance(h, dict)][-MAX_HISTORY:] \
         if isinstance(data.get("history"), list) else []
 
@@ -62,37 +59,19 @@ def consult_desk_ask():
         facts = build_facts({"dob": dob, "tob": tob, "lat": lat, "lng": lng}, topic)
     except BirthTimezoneError as exc:
         return _bad(str(exc))
-    summary = build_summary(facts)
-    if summary_only:
-        try:
-            marks = tally()
-        except SQLAlchemyError:  # the reading must not fail because of the record of marks
-            db.session.rollback()
-            current_app.logger.warning("consult_desk marks could not be read")
-            marks = None
-        return jsonify({"facts": facts, "summary": summary, "marks": marks, "prompt": None, "job_id": None}), 200
-    checks = [{"id": c["id"], "answer": c["answer"]} for c in (data.get("checks") or [])
-              if isinstance(c, dict) and c.get("id") in list(AREAS) and c.get("answer") in ("yes", "no")][:len(AREAS)] \
-        if isinstance(data.get("checks"), list) else []
+    if reading:
+        if not rate_limit.allow("consult-desk", "admin", HOURLY_LIMIT, 3600):
+            return _bad(LIMIT_MESSAGE, 429)
+        prompt = build_reading_prompt(facts, language, gender, time_quality)
+        return jsonify({"facts": facts, "prompt": None, "job_id": service.start_job(prompt, facts, parse_reading)}), 200
     args = dict(language=language, gender=gender, time_quality=time_quality,
-                notes=_clean(data.get("notes"), 600), history=history,
-                first_reading=summary_for_prompt(summary, checks))
+                notes=_clean(data.get("notes"), 600), history=history)
     body = {"facts": facts, "prompt": build_prompt(facts, question, as_json=False, **args), "job_id": None}
     if not data.get("prompt_only"):
         if not rate_limit.allow("consult-desk", "admin", HOURLY_LIMIT, 3600):
-            return _bad("Ek ghante ki limit puri ho gayi, thodi der baad try karo.", 429)
+            return _bad(LIMIT_MESSAGE, 429)
         body["job_id"] = service.start_job(build_prompt(facts, question, **args), facts)
     return jsonify(body), 200
-
-
-@routes_consult_desk.route("/admin/api/consult-desk/marks", methods=["POST"])
-@admin_or_bridge_required
-def consult_desk_mark():
-    mark = parse_mark(request.get_json(silent=True))
-    if mark is None:
-        return _bad("Nishaan save nahi hua.")
-    save_mark(mark)
-    return jsonify(tally()), 200
 
 
 @routes_consult_desk.route("/admin/api/consult-desk/<job_id>", methods=["GET"])

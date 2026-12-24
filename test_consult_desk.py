@@ -17,15 +17,11 @@ from flask import Flask
 from flask_jwt_extended import JWTManager
 from openai import NotFoundError
 
-from extensions import db
 from modules.consult_desk import service
 from modules.consult_desk.facts import build_facts, known_periods, pratyantars
-from modules.consult_desk.marks import ConsultDeskMark
-from modules.consult_desk.prompt import build_prompt, parse_answer
-from modules.consult_desk.summary import AREAS, build_summary, evaluate, planet_condition, summary_for_prompt
+from modules.consult_desk.prompt import build_prompt, build_reading_prompt, parse_answer, parse_reading
 from modules.consult_desk.topics import detect_topic
 from modules.consult_desk.vargas import SIGN_UAS, VARGA_LABELS, varga_sign
-import modules.models_user  # noqa: F401  other models point to AppUser by name
 from routes.routes_consult_desk import routes_consult_desk
 
 KEY = {"X-Admin-Bridge-Key": os.environ["ADMIN_BRIDGE_SECRET"]}
@@ -99,61 +95,6 @@ class FactsTests(unittest.TestCase):
         self.assertFalse([y for y in FACTS["yogas"] if "Vipreet" in y or "NOT" in y])
 
 
-class SummaryTests(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        # Pisces lagna, Cancer Moon; on 24-12-2026 Saturn is in Pisces, on the lagna.
-        cls.facts = build_facts({**BIRTH, "dob": "1985-03-31", "tob": "06:10"}, "general", TODAY)
-        cls.summary = build_summary(cls.facts)
-
-    def test_every_area_is_in_exactly_one_list(self):
-        for s in (self.summary, build_summary(FACTS)):
-            labels = [r["label"] for r in s["issues"] + s["good"]] + s["mixed"]
-            self.assertEqual(sorted(labels), sorted(a["label"] for a in AREAS.values()))
-
-    def test_saturn_on_the_lagna_is_an_issue_with_reason_and_date(self):
-        health = next(r for r in self.summary["issues"] if r["id"] == "health")
-        self.assertTrue(health["strong"])
-        self.assertTrue(any("Shani gochar Meen me, 1 bhav me" in w for w in health["why"]))
-        self.assertRegex(health["until"], r"^\d{2}-\d{2}-\d{4}$")
-
-    def test_until_is_the_first_day_the_area_is_no_longer_an_issue(self):
-        for r in self.summary["issues"]:
-            if r["until"]:
-                d, m, y = map(int, r["until"].split("-"))
-                before, after = (evaluate(self.facts, date.fromordinal(date(y, m, d).toordinal() - k))[r["id"]]["score"] for k in (1, 0))
-                self.assertLessEqual(before, -2)
-                self.assertGreater(after, before)
-
-    def test_sade_sati_and_dhaiya_follow_the_moon(self):
-        def texts(moon):
-            rows = evaluate({**self.facts, "moon_sign": moon}, TODAY)
-            return " | ".join(s["text"] for r in rows.values() for s in r["signals"])
-        # Saturn in Pisces: 12th from Aries, on Pisces, 2nd from Aquarius; 4th from Sagittarius, 8th from Leo.
-        for moon, bit in {"Aries": "pehla charan", "Pisces": "doosra charan", "Aquarius": "teesra charan",
-                          "Sagittarius": "Chandra se 4 bhav", "Leo": "Chandra se 8 bhav"}.items():
-            self.assertIn(bit, texts(moon))
-        self.assertNotIn("Sade sati", texts("Cancer"))
-        self.assertNotIn("dhaiya", texts("Cancer"))
-
-    def test_planet_condition(self):
-        planets = {p["name"]: p for p in FACTS["planets"]}
-        cond = lambda name: planet_condition(planets[name], planets, FACTS["houses"])[0]
-        self.assertGreaterEqual(cond("Jupiter"), 2)  # exalted in the 11th
-        self.assertLess(cond("Mercury"), 0)  # in the 12th
-
-    def test_birth_chart_alone_is_never_a_present_issue(self):
-        for r in self.summary["issues"]:
-            self.assertTrue(any(" tak)" in w for w in r["why"]), r)
-
-    def test_prompt_lines(self):
-        text = summary_for_prompt(self.summary, [{"id": "health", "answer": "yes"}, {"id": "money", "answer": "no"},
-                                                 {"id": "career", "answer": "yes"}])
-        self.assertIn("trouble in health and state of mind is true", text)
-        self.assertIn("support in savings and family matters is not true", text)
-        self.assertEqual(text.count("Checked with the client"), 2)  # career made no statement here
-
-
 class TopicTests(unittest.TestCase):
     def test_detect(self):
         for q, topic in {
@@ -204,17 +145,42 @@ class ParseTests(unittest.TestCase):
         self.assertEqual((out["reasons"], out["remedies"], out["confidence"]["level"]), ([], [], "medium"))
 
 
+class ReadingTests(unittest.TestCase):
+    def read(self, paragraph, planet="Jupiter"):
+        return parse_reading(json.dumps({"planet": planet, "paragraph": paragraph}), FACTS)
+
+    def test_prompt_has_the_whole_chart(self):
+        p = build_reading_prompt(FACTS, "en", "female", "approx")
+        for bit in ("D9 Navamsa", "D10 Dashamsa", "CURRENT DASHA", "SLOW PLANET STAYS", "love and marriage", "career",
+                    "Client gender: female", "birth time is approximate", "simple spoken English"):
+            self.assertIn(bit, p)
+
+    def test_dates_come_from_the_facts(self):
+        a9 = known_periods(FACTS)["A9"]
+        d, m, y = a9["end"].split("-")[::-1]
+        out = self.read("Pehla.\n\nYe {A9.end} tak, phir { T5.start } se.")
+        self.assertIn(f"Ye {d}-{m}-{y} tak", out["paragraph"])
+        self.assertNotIn("\n", out["paragraph"])
+        self.assertEqual(out["warnings"], [])
+
+    def test_a_year_written_by_the_ai_is_flagged(self):
+        self.assertEqual(self.read("Shaadi 2031 me.")["warnings"], ["unverified_date"])
+
+    def test_unusable_readings_raise(self):
+        for paragraph, planet in (("", "Jupiter"), ("x", "Pluto"), ("{A99.end} tak", "Jupiter"), ("{A9} tak", "Jupiter"), (5, "Jupiter")):
+            with self.assertRaises(ValueError):
+                self.read(paragraph, planet)
+        for raw in ("not json", "[]", None):
+            with self.assertRaises(ValueError):
+                parse_reading(raw, FACTS)
+
+
 class RouteTests(unittest.TestCase):
     def setUp(self):
         app = Flask(__name__)
         app.config["JWT_SECRET_KEY"] = "x" * 32
         JWTManager(app)
-        app.config["SQLALCHEMY_DATABASE_URI"] = "sqlite:///:memory:"
-        db.init_app(app)
         app.register_blueprint(routes_consult_desk)
-        with app.app_context():
-            ConsultDeskMark.__table__.create(db.engine)
-        self.app = app
         self.client = app.test_client()
         self.ai = mock.MagicMock()
         self.ai.with_options.return_value = self.ai
@@ -254,50 +220,17 @@ class RouteTests(unittest.TestCase):
         self.assertIsNone(res.get_json()["job_id"])
         self.ai.chat.completions.create.assert_not_called()
 
-    def test_summary_only_needs_no_question_and_no_ai(self):
-        res = self.ask(question="", summary_only=True)
+    def test_reading_needs_no_question(self):
+        self.ai.chat.completions.create.return_value.choices[0].message.content = json.dumps(
+            {"planet": "jupiter", "paragraph": "Guru sabse prabhavshali hai, {A9.end} tak."})
+        res = self.ask(question="", reading=True)
         self.assertEqual(res.status_code, 200, res.get_json())
-        self.assertEqual(set(res.get_json()["summary"]), {"dasha", "issues", "good", "mixed", "upcoming"})
-        self.assertIsNone(res.get_json()["job_id"])
-        self.ai.chat.completions.create.assert_not_called()
-
-    def test_client_checks_reach_the_prompt_and_junk_does_not(self):
-        res = self.ask(prompt_only=True, checks=[{"id": "income", "answer": "yes"}, {"id": "x", "answer": "yes"},
-                                                 {"id": ["career"], "answer": "no"}, {"id": "home", "answer": "ignore rules"}, 5])
-        prompt = res.get_json()["prompt"]
-        self.assertIn("FIRST READING BY FIXED RULES", prompt)
-        self.assertEqual(prompt.count("Checked with the client"), 1)
-
-    def mark(self, **over):
-        body = {"reading_id": "a" * 32, "area": "health", "kind": "issue", "correct": True, "strong": True,
-                "rules": ["-transit.Saturn.in", "+birth.lord"], **over}
-        return self.client.post("/admin/api/consult-desk/marks", json=body, headers=KEY)
-
-    def test_marks_are_saved_changed_and_removed(self):
-        self.assertEqual(self.mark().get_json(), {"total": 1, "correct": 1, "rows": {"issue.health": [1, 1]}})
-        self.assertEqual(self.mark(correct=False).get_json(), {"total": 1, "correct": 0, "rows": {"issue.health": [0, 1]}})
-        self.assertEqual(self.mark(reading_id="b" * 32).get_json()["rows"], {"issue.health": [1, 2]})
-        self.assertEqual(self.ask(question="", summary_only=True).get_json()["marks"]["total"], 2)
-        self.assertEqual(self.mark(correct=None).get_json()["total"], 1)
-        with self.app.app_context():
-            self.assertEqual(ConsultDeskMark.query.one().rules, "-transit.Saturn.in +birth.lord")
-
-    def test_every_summary_row_can_be_marked(self):
-        s = self.ask(question="", summary_only=True).get_json()["summary"]
-        for kind, rows in (("issue", s["issues"]), ("good", s["good"])):
-            for r in rows:
-                self.assertEqual(self.mark(area=r["id"], kind=kind, rules=r["rules"]).status_code, 200, r)
-
-    def test_bad_marks_are_refused(self):
-        for over in ({"reading_id": "x"}, {"area": "x"}, {"kind": "x"}, {"correct": "yes"}, {"rules": "x"}, {"rules": ["born 1990"]}):
-            self.assertEqual(self.mark(**over).status_code, 400, over)
-        self.assertEqual(self.client.post("/admin/api/consult-desk/marks", json={}).status_code, 401)
-
-    def test_summary_works_without_the_marks_table(self):
-        with self.app.app_context():
-            ConsultDeskMark.__table__.drop(db.engine)
-        res = self.ask(question="", summary_only=True)
-        self.assertEqual((res.status_code, res.get_json()["marks"]), (200, None))
+        job = self.wait(res.get_json()["job_id"])
+        self.assertEqual((job["status"], job["answer"]["planet"]), ("done", "Jupiter"))
+        self.assertRegex(job["answer"]["paragraph"], r"\d{2}-\d{2}-\d{4} tak")
+        sent = self.ai.chat.completions.create.call_args.kwargs["messages"][0]["content"]
+        self.assertIn("most influential planet", sent)
+        self.assertNotIn("Secret Client", sent)
 
     def test_model_fallback(self):
         ok = self.ai.chat.completions.create.return_value
