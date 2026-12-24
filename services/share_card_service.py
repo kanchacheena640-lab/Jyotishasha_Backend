@@ -6,7 +6,7 @@ raqm is missing, so the layout engine is picked explicitly and checked at import
 time (`RAQM_OK`) -- the route refuses to serve broken Hindi instead.
 
 Pure functions: data in, JPEG bytes out. Caching lives in routes/share_cards.py.
-Brand: ज्योतिषाशा / Jyotishasha only. Never a person's name on these cards.
+Brand: ज्योतिष आशा / Jyotishasha only. Never a person's name on these cards.
 """
 
 import io
@@ -149,7 +149,7 @@ def _center(draw, y, text, font, fill):
 
 
 def _header(draw, date_line):
-    draw.text((70, 62), "ज्योतिषाशा", font=brand(54), fill=GOLD)
+    draw.text((70, 62), "ज्योतिष आशा", font=brand(54), fill=GOLD)
     w = draw.textlength(date_line, font=body(32))
     draw.text((W - 70 - w, 78), date_line, font=body(32), fill=CREAM)
     draw.line([(70, 150), (W - 70, 150)], fill=(245, 196, 81), width=2)
@@ -161,7 +161,7 @@ def _footer(draw, img, hi, path):
     line1 = ("पूरा पढ़ें: " if hi else "Read more: ") + SITE + path
     _center(draw, H - 175, line1, bold(36), GOLD)
     line2 = (
-        "रोज़ पाने के लिए WhatsApp पर ज्योतिषाशा चैनल फॉलो करें"
+        "रोज़ पाने के लिए WhatsApp पर ज्योतिष आशा चैनल फॉलो करें"
         if hi else "Follow the Jyotishasha WhatsApp Channel for daily updates"
     )
     _center(draw, H - 120, line2, body(30), CREAM)
