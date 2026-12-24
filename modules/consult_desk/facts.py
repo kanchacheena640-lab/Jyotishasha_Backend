@@ -20,6 +20,7 @@ from summary_blocks import SIGN_LORDS
 IST = timezone(timedelta(hours=5, minutes=30))
 PAST_YEARS = 12
 FUTURE_YEARS = 10
+RECENT_DAYS = 150  # the first reading explains the client's last five months
 SLOW_PLANETS = ("Jupiter", "Saturn", "Rahu", "Ketu")
 
 
@@ -53,58 +54,77 @@ def pratyantars(antar_lord: str, start: str, end: str) -> list:
     return out
 
 
+def _state(start: str, end: str, today: date) -> str:
+    return "past" if _d(end) <= today else "future" if _d(start) > today else "current"
+
+
 def _dasha(mahadashas: list, today: date) -> dict:
-    """Antardashas around today, plus pratyantars of the current one.
+    """Antardashas around today, plus pratyantars from five months ago to the end of the current antardasha.
 
     Every period gets an id; the AI must point to an id, so it cannot make up a date.
     """
     lo, hi = today - timedelta(days=365 * PAST_YEARS), today + timedelta(days=365 * FUTURE_YEARS)
+    recent = today - timedelta(days=RECENT_DAYS)
     antars, current, praty = [], None, []
     for md in mahadashas:
         for ad in md["antardashas"]:
             start, end = _d(ad["start"]), _d(ad["end"])
             if end < lo or start > hi:
                 continue
-            state = "past" if end <= today else "future" if start > today else "current"
             row = {
                 "id": f"A{len(antars) + 1}", "mahadasha": md["mahadasha"], "antardasha": ad["planet"],
-                "start": ad["start"], "end": ad["end"], "state": state,
+                "start": ad["start"], "end": ad["end"], "state": _state(ad["start"], ad["end"], today),
             }
             antars.append(row)
-            if state == "current":
+            if row["state"] == "current":
                 current = {**row, "mahadasha_start": md["start"], "mahadasha_end": md["end"]}
-    if current:
-        for i, p in enumerate(pratyantars(current["antardasha"], current["start"], current["end"]), 1):
-            if _d(p["end"]) > today:
-                praty.append({"id": f"P{i}", "mahadasha": current["mahadasha"],
-                              "antardasha": current["antardasha"], "pratyantar": p["planet"],
-                              "start": p["start"], "end": p["end"],
-                              "state": "current" if _d(p["start"]) <= today else "future"})
+            if row["state"] == "future" or end <= recent:
+                continue
+            for p in pratyantars(ad["planet"], ad["start"], ad["end"]):
+                if _d(p["end"]) > recent:
+                    praty.append({"id": f"P{len(praty) + 1}", "mahadasha": md["mahadasha"], "antardasha": ad["planet"],
+                                  "pratyantar": p["planet"], "start": p["start"], "end": p["end"],
+                                  "state": _state(p["start"], p["end"], today)})
     return {"current": current, "antardashas": antars, "pratyantars": praty}
 
 
-def _transits(lagna: str, moon_sign: str) -> dict:
+def dasha_tree(mahadashas: list, dob: str, today: date) -> list:
+    """Every mahadasha -> antardasha -> pratyantar from birth on, for the page and the PDF (not for the AI)."""
+    def row(planet, start, end, **more):
+        return {"planet": planet, "start": max(start, dob), "end": end, "state": _state(start, end, today), **more}
+
+    return [row(md["mahadasha"], md["start"], md["end"], antardashas=[
+        row(ad["planet"], ad["start"], ad["end"], pratyantars=[
+            row(p["planet"], p["start"], p["end"])
+            for p in pratyantars(ad["planet"], ad["start"], ad["end"]) if p["end"] > dob])
+        for ad in md["antardashas"] if ad["end"] > dob])
+        for md in mahadashas if md["end"] > dob]
+
+
+def _transits(lagna: str, moon_sign: str, today: date) -> dict:
     now = transit_engine.get_current_positions()["positions"]
     current = [{
         "planet": name, "sign": p["rashi"], "degree": p["degree"], "motion": p["motion"],
         "house_from_lagna": house_of_sign(lagna, p["rashi"]),
         "house_from_moon": house_of_sign(moon_sign, p["rashi"]),
     } for name, p in now.items()]
-    upcoming = []
-    for planet in SLOW_PLANETS:
-        stays = []
+    recent = (today - timedelta(days=RECENT_DAYS)).isoformat()
+    rows = []
+    # Mars moves fast, so only its last five months matter: it often times the trouble.
+    for planet in ("Mars", *SLOW_PLANETS):
+        past = [s for s in transit_engine._get_rashi_transits(planet, direction="backward", count=5)
+                if s["exit_date"] >= recent]
         here = transit_engine.get_current_sign_residency(planet)
-        if here:
-            stays.append(here)
-        stays += transit_engine._get_rashi_transits(planet, count=3)
-        for s in stays:
-            upcoming.append({
-                "id": f"T{len(upcoming) + 1}", "planet": planet, "sign": s["to_rashi"],
-                "start": s["entering_date"], "end": s["exit_date"],
-                "house_from_lagna": house_of_sign(lagna, s["to_rashi"]),
-                "house_from_moon": house_of_sign(moon_sign, s["to_rashi"]),
-            })
-    return {"current": current, "stays": upcoming}
+        ahead = [] if planet == "Mars" else transit_engine._get_rashi_transits(planet, count=3)
+        for state, stays in (("past", past[::-1]), ("current", [here] if here else []), ("future", ahead)):
+            for s in stays:
+                rows.append({
+                    "id": f"T{len(rows) + 1}", "planet": planet, "sign": s["to_rashi"],
+                    "start": s["entering_date"], "end": s["exit_date"], "state": state,
+                    "house_from_lagna": house_of_sign(lagna, s["to_rashi"]),
+                    "house_from_moon": house_of_sign(moon_sign, s["to_rashi"]),
+                })
+    return {"current": current, "stays": rows}
 
 
 def birth_time_sensitivity(dob: str, tob: str, lat: float, lng: float, vargas: list) -> list:
@@ -126,8 +146,11 @@ def birth_time_sensitivity(dob: str, tob: str, lat: float, lng: float, vargas: l
     return [{"varga": v, "changes_within_minutes": out[v]} for v in vargas if v in out]
 
 
-def build_facts(birth: dict, topic: str, today: date | None = None) -> dict:
-    """birth: {dob: YYYY-MM-DD, tob: HH:MM, lat, lng}. Raises BirthTimezoneError on bad birth data."""
+def build_facts(birth: dict, topic: str, today: date | None = None, more_topics: tuple = ()) -> dict:
+    """birth: {dob: YYYY-MM-DD, tob: HH:MM, lat, lng}. Raises BirthTimezoneError on bad birth data.
+
+    more_topics only add their divisional charts (the PDF shows the charts of every question asked).
+    """
     today = today or datetime.now(IST).date()
     spec = TOPICS[topic]
     lat, lng = float(birth["lat"]), float(birth["lng"])
@@ -161,11 +184,12 @@ def build_facts(birth: dict, topic: str, today: date | None = None) -> dict:
             "aspected_by": [r["name"] for r in rows if h in r["aspects_houses"]],
         })
 
-    varga_names = ["D1", "D9"] + [v for v in spec["vargas"] if v != "D9"]
+    varga_names = list(dict.fromkeys(["D1", "D9"] + [v for t in (topic, *more_topics) for v in TOPICS[t]["vargas"]]))
     yogas = [y["heading"].split(" is present")[0] for y in kundali["yogas"].values()
              if isinstance(y, dict) and y.get("is_active") is True and y.get("heading")]
     sadhesati = kundali["yogas"].get("sadhesati") or {}
     dob = _d(birth["dob"])
+    mahadashas = kundali["dasha_summary"]["mahadashas"]
     return {
         "today": today.isoformat(),
         "age": today.year - dob.year - ((today.month, today.day) < (dob.month, dob.day)),
@@ -176,8 +200,8 @@ def build_facts(birth: dict, topic: str, today: date | None = None) -> dict:
         "vargas": [build_varga(planets, v) for v in varga_names],
         "yogas": yogas,
         "sadhesati": {"status": sadhesati.get("status"), "phase": sadhesati.get("phase")},
-        "dasha": _dasha(kundali["dasha_summary"]["mahadashas"], today),
-        "transits": _transits(lagna, moon_sign),
+        "dasha": {**_dasha(mahadashas, today), "tree": dasha_tree(mahadashas, birth["dob"], today)},
+        "transits": _transits(lagna, moon_sign, today),
         "time_sensitivity": birth_time_sensitivity(birth["dob"], birth["tob"], lat, lng, varga_names),
     }
 

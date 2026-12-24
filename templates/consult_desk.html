@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="{{ lang }}">
+<head>
+<meta charset="utf-8">
+<title>{{ t.title }}{% if name %}: {{ name }}{% endif %}</title>
+<style>
+  @font-face { font-family: 'Mukta'; src: url('file://{{ fonts }}/Mukta-500.ttf'); font-weight: 400; }
+  @font-face { font-family: 'Mukta'; src: url('file://{{ fonts }}/Mukta-800.ttf'); font-weight: 700; }
+  @page {
+    size: A4; margin: 16mm 15mm 15mm;
+    @top-center { content: "{{ t.brand }} · jyotishasha.com"; font-family: Mukta; font-size: 9pt; color: #6b6477; }
+    @bottom-center { content: "{{ t.page }} " counter(page); font-family: Mukta; font-size: 9pt; color: #6b6477; }
+  }
+  body { font-family: Mukta, sans-serif; font-size: 11.5pt; color: #221a33; line-height: 1.5; }
+  h1 { font-size: 23pt; line-height: 1.15; margin: 0 0 3mm; color: #5b2a86; }
+  h2 { font-size: 15pt; color: #5b2a86; margin: 7mm 0 2.5mm; page-break-after: avoid; }
+  p { margin: 0 0 2mm; }
+  table { width: 100%; border-collapse: collapse; }
+  .who td { padding: .5mm 3mm .5mm 0; vertical-align: top; }
+  .who .k { color: #5d5570; width: 30mm; }
+  .charts { display: flex; flex-wrap: wrap; justify-content: space-between; }
+  .chart { width: 56mm; margin-bottom: 3mm; text-align: center; page-break-inside: avoid; }
+  .chart b { display: block; font-size: 10.5pt; }
+  .box { position: relative; width: 54mm; height: 54mm; margin: 0 auto; }
+  .cell { position: absolute; width: 18mm; margin-left: -9mm; transform: translateY(-50%); font-size: 9pt; font-weight: 700; line-height: 1.1; }
+  .cell i { font-size: 7pt; font-weight: 400; font-style: normal; color: #6b6477; }
+  .qa { border-top: 1px solid #ddd3ea; padding-top: 3mm; margin-bottom: 4mm; page-break-inside: avoid; }
+  .q { font-weight: 700; page-break-after: avoid; }
+  .why { background: #f6f1fb; border-radius: 6px; padding: 2mm 3.5mm; font-size: 10.5pt; }
+  .pb { page-break-before: always; }
+  .blocks { display: flex; flex-wrap: wrap; justify-content: space-between; }
+  .block { width: 57mm; margin-bottom: 3.5mm; page-break-inside: avoid; font-size: 9pt; line-height: 1.35; }
+  .block .head { background: #f1eaf8; color: #3f1d60; padding: 1mm 2mm; font-weight: 700; }
+  .block .head span { display: block; font-weight: 400; font-size: 8.5pt; }
+  .block td { padding: .5mm 1mm .5mm 2mm; border-bottom: 1px solid #eee8f4; white-space: nowrap; }
+  .on, .on td { background: #fff1c2; font-weight: 700; }
+  .key { font-size: 9.5pt; margin-bottom: 3mm; } .key span { padding: .3mm 2mm; }
+</style>
+</head>
+<body>
+{% macro rows(items) %}<table>{% for r in items %}<tr{% if r.state == "current" %} class="on"{% endif %}><td>{{ planet(r.planet) }}</td><td>{{ dmy(r.start) }}</td><td>{{ dmy(r.end) }}</td></tr>{% endfor %}</table>{% endmacro %}
+<h1>{{ t.title }}</h1>
+<table class="who">
+  <tr><td class="k">{{ t.name }}</td><td>{{ name or "-" }}</td><td class="k">{{ t.date }}</td><td>{{ today }}</td></tr>
+  <tr><td class="k">{{ t.dob }}</td><td>{{ dob }}</td><td class="k">{{ t.lagna }}</td><td>{{ lagna }}</td></tr>
+  <tr><td class="k">{{ t.tob }}</td><td>{{ tob }}{% if approx %} ({{ t.approx }}){% endif %}</td><td class="k">{{ t.rashi }}</td><td>{{ rashi }}</td></tr>
+  <tr><td class="k">{{ t.pob }}</td><td colspan="3">{{ place }}</td></tr>
+  {% if current %}<tr><td class="k">{{ t.now }}</td><td colspan="3">{{ planet(current.mahadasha) }} / {{ planet(current.antardasha) }}, {{ dmy(current.start) }} – {{ dmy(current.end) }}</td></tr>{% endif %}
+</table>
+
+<h2>{{ t.charts }}</h2>
+<div class="charts">
+{% for c in charts %}
+  <div class="chart"><b>{{ c.title }}</b>
+    <div class="box">
+      <svg viewBox="0 0 400 400" width="54mm" height="54mm" xmlns="http://www.w3.org/2000/svg"><g fill="none" stroke="#5b2a86" stroke-width="2"><rect x="1" y="1" width="398" height="398"/><path d="M0 0L400 400M400 0L0 400M200 0L0 200L200 400L400 200Z"/></g></svg>
+      {% for h in c.cells %}<div class="cell" style="left: {{ h.left }}%; top: {{ h.top }}%"><i>{{ h.sign }}</i>{% for r in h.rows %}<br>{{ r }}{% endfor %}</div>{% endfor %}
+    </div>
+  </div>
+{% endfor %}
+</div>
+
+{% if reading %}<h2>{{ t.recent }}</h2><p>{{ reading }}</p>{% endif %}
+
+{% if turns %}<h2>{{ t.qa }}</h2>
+{% for q in turns %}
+<div class="qa">
+  <p class="q">{{ loop.index }}. {{ q.question }}</p>
+  <p>{{ q.say_to_client }}</p>
+  <p class="why"><b>{{ t.why }}:</b> {{ q.planetary_reason }}</p>
+</div>
+{% endfor %}{% endif %}
+
+<h2 class="pb">{{ t.dasha }}</h2>
+<p class="key"><span class="on">{{ t.running }}</span></p>
+<div class="blocks">
+{% for m in tree %}<div class="block"><div class="head">{{ planet(m.planet) }} {{ t.maha }}<span>{{ dmy(m.start) }} – {{ dmy(m.end) }}</span></div>{{ rows(m.antardashas) }}</div>{% endfor %}
+</div>
+
+{% if now_maha %}
+<h2 class="pb">{{ planet(now_maha.planet) }} {{ t.maha }}: {{ t.praty }}</h2>
+<p class="key"><span class="on">{{ t.running }}</span></p>
+<div class="blocks">
+{% for a in now_maha.antardashas %}<div class="block"><div class="head">{{ planet(now_maha.planet) }} / {{ planet(a.planet) }}<span>{{ dmy(a.start) }} – {{ dmy(a.end) }}</span></div>{{ rows(a.pratyantars) }}</div>{% endfor %}
+</div>
+{% endif %}
+</body>
+</html>
