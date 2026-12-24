@@ -130,6 +130,7 @@ from modules.services.asknow_request_service import (
     release_request,
 )
 from modules.services.asknow_intent_service import record_intent_history
+from modules.services.asknow_report_suggestion import suggested_report
 from modules.services.free_quota_service import (
     has_free_quota,
     use_free_quota,
@@ -423,7 +424,8 @@ def _answer_free(user_id: int):
     return jsonify({
         "success": True,
         "free_used": True,
-        "answer": answer
+        "answer": answer,
+        "suggested_report": suggested_report(concern_category),
     }), 200
 
 
@@ -520,7 +522,8 @@ def _answer_pack(user_id: int):
     return jsonify({
         "success": True,
         "remaining": result["remaining"],
-        "answer": answer
+        "answer": answer,
+        "suggested_report": suggested_report(concern_category),
     }), 200
 
 

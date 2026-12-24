@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="{{ lang }}">
+<head>
+<meta charset="utf-8">
+<style>
+  @font-face { font-family: 'Mukta'; src: url('file://{{ fonts }}/Mukta-500.ttf'); font-weight: 400; }
+  @font-face { font-family: 'Mukta'; src: url('file://{{ fonts }}/Mukta-800.ttf'); font-weight: 700; }
+  @page {
+    size: A4; margin: 17mm 16mm 16mm;
+    @top-center { content: "{% if is_sample %}{{ t.sample }} · {% endif %}jyotishasha.com"; font-family: Mukta; font-size: 9pt; color: {% if is_sample %}#b91c1c{% else %}#6b6477{% endif %}; }
+    @bottom-center { content: "{{ t.page }} " counter(page); font-family: Mukta; font-size: 9pt; color: #6b6477; }
+  }
+  body { font-family: Mukta, sans-serif; font-size: 12pt; color: #221a33; line-height: 1.5; }
+  h1 { font-size: 26pt; line-height: 1.15; margin: 0 0 1mm; color: #5b2a86; }
+  h2 { font-size: 16pt; color: #5b2a86; margin: 8mm 0 3mm; page-break-after: avoid; }
+  h3 { font-size: 13.5pt; margin: 0; }
+  p { margin: 0 0 2.5mm; }
+  .sub { color: #5d5570; margin-bottom: 5mm; }
+  .hero { background: #5b2a86; color: #fff; border-radius: 10px; padding: 5mm 6mm; margin-bottom: 5mm; }
+  .hero .big { font-size: 17pt; font-weight: 700; line-height: 1.3; }
+  table { width: 100%; border-collapse: collapse; }
+  .who td { padding: .6mm 3mm .6mm 0; vertical-align: top; }
+  .who .k { color: #5d5570; width: 30mm; }
+  .card { border: 1px solid #ddd3ea; border-radius: 10px; padding: 4mm 5mm; margin-bottom: 4mm; page-break-inside: avoid; }
+  .card p:last-child { margin-bottom: 0; }
+  .tag { float: right; margin-left: 4mm; font-size: 10pt; font-weight: 700; padding: .3mm 3mm; border-radius: 10px; }
+  .l2 { background: #d9f2e1; color: #14532d; } .l1 { background: #fff1c2; color: #6b4a00; } .l0 { background: #fde2d3; color: #7c2d12; }
+  .muted { color: #5d5570; font-size: 11pt; }
+  .do b { color: #14532d; } .care b { color: #7c2d12; }
+  .t th { text-align: left; font-size: 11pt; background: #f1eaf8; color: #3f1d60; padding: 1.8mm 2.5mm; }
+  .t td { padding: 1.8mm 2.5mm; border-bottom: 1px solid #e8e1f0; font-size: 11pt; vertical-align: top; }
+  .t tr { page-break-inside: avoid; }
+  .t .tag { float: none; white-space: nowrap; }
+  .nw { white-space: nowrap; }
+  .pb { page-break-before: always; }
+  .disc { font-size: 10pt; color: #5d5570; margin-top: 6mm; border-top: 1px solid #e8e1f0; padding-top: 3mm; }
+  a { color: #5b2a86; }
+</style>
+</head>
+<body>
+<h1>{{ title }}</h1>
+<div class="sub">{{ t.subtitle }}</div>
+
+<div class="hero">
+  <div class="big">{{ phase }}</div>
+  <div>{{ dates }} · {{ count }}</div>
+</div>
+
+<table class="who">
+  <tr><td class="k">{{ t.name }}</td><td>{{ person.name }}</td><td class="k">{{ t.lagna }}</td><td>{{ person.lagna }}</td></tr>
+  <tr><td class="k">{{ t.dob }}</td><td>{{ person.dob }}</td><td class="k">{{ t.rashi }}</td><td>{{ person.rashi }}</td></tr>
+  <tr><td class="k">{{ t.tob }}</td><td>{{ person.tob }}</td><td class="k">{{ t.nak }}</td><td>{{ person.nak }}</td></tr>
+  <tr><td class="k">{{ t.pob }}</td><td colspan="3">{{ person.pob }}</td></tr>
+</table>
+
+<h2>{{ t.glance }}</h2>
+<div class="card">
+  <span class="tag l{{ quality }}">{{ quality_name }}</span>
+  <p>{{ quality_text }}</p>
+  <p>{{ feel }}</p>
+  <p class="do"><b>{{ t.do }}:</b> {{ do }}</p>
+  <p class="care"><b>{{ t.care }}:</b> {{ care }}</p>
+</div>
+<table class="t">
+  {% for a in areas %}<tr><td>{{ a.name }}</td><td style="text-align:right"><span class="tag l{{ a.level }}">{{ a.level_name }}</span></td></tr>{% endfor %}
+</table>
+
+<h2>{{ t.why }}</h2>
+<div class="card">
+  <p><b>{{ placement }}</b></p>
+  {% for x in themes %}<p>{{ x }}</p>{% endfor %}
+  {% if maha_line %}<p class="muted">{{ maha_line }}</p>{% endif %}
+</div>
+
+<h2>{{ t.areas }}</h2>
+{% for a in areas %}
+<div class="card">
+  <span class="tag l{{ a.level }}">{{ a.level_name }}</span>
+  <h3>{{ a.name }}</h3>
+  <p>{{ a.meaning }}</p>
+  <p>{{ a.planet }}</p>
+  <p class="do"><b>{{ t.do }}:</b> {{ a.todo }}</p>
+  {% if a.why %}<p class="muted">{{ t.in_chart }}: {{ a.why|join(' ') }}</p>{% endif %}
+</div>
+{% endfor %}
+
+<h2>{{ t.steps }}</h2>
+<p class="muted">{{ t.steps_note }}</p>
+{% for x in steps %}
+<div class="card">
+  <span class="tag l{{ x.level }}">{{ x.level_name }}</span>
+  <h3>{{ x.title }}</h3>
+  <p class="muted">{{ x.dates }}</p>
+  <p>{{ x.lines|join(' ') }}</p>
+  <p class="do"><b>{{ t.do }}:</b> {{ x.do }}</p>
+  <table class="t">
+    <tr><th>{{ t.month }}</th><th>{{ t.good }}</th><th>{{ t.careful }}</th></tr>
+    {% for m in x.months %}<tr><td class="nw">{{ m.name }}</td><td>{{ m.good }}</td><td>{{ m.care }}</td></tr>{% endfor %}
+  </table>
+</div>
+{% endfor %}
+
+<h2>{{ t.slow }}</h2>
+<table class="t">
+  {% for x in slow %}<tr><td>{{ x.line }}</td><td class="nw">{{ x.since }}</td><td><span class="tag {{ 'l2' if x.good else 'l1' }}">{{ x.tag }}</span></td></tr>{% endfor %}
+</table>
+
+<h2>{{ t.remedy }}</h2>
+<table class="t">
+  {% for k, v in remedy %}<tr><td class="nw"><b>{{ k }}</b></td><td>{{ v }}</td></tr>{% endfor %}
+</table>
+<p class="muted" style="margin-top:2mm">{{ t.remedy_note }}</p>
+
+{% if next %}
+<h2>{{ t.next }}</h2>
+<div class="card"><p>{{ next }}</p></div>
+{% endif %}
+
+<div class="disc"><b>{{ t.how }}.</b> {{ t.how_l }}<br>{{ t.disc }} <a href="{{ site }}">jyotishasha.com</a></div>
+</body>
+</html>

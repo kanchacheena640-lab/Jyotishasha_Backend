@@ -1,0 +1,473 @@
+{
+ "version": "draft-24-12-2026",
+ "cards": [
+  {
+   "id": "N1",
+   "tier": "main",
+   "path": "mind",
+   "share_of_people": 0.109,
+   "en": "When something hurts you, you go quiet first. People find out days later, or never.",
+   "hi": "कोई बात चुभे तो आपकी पहली प्रतिक्रिया चुप्पी होती है। लोगों को कई दिन बाद पता चलता है, या पता ही नहीं चलता।",
+   "reviewed": false
+  },
+  {
+   "id": "N2",
+   "tier": "main",
+   "path": "work",
+   "share_of_people": 0.074,
+   "en": "You reply fast, sometimes too fast. You have said sorry more for your words than for your actions.",
+   "hi": "आपका जवाब जल्दी आता है, कभी-कभी बहुत जल्दी। माफ़ी अपने काम से ज़्यादा अपने शब्दों के लिए माँगनी पड़ी है।",
+   "reviewed": false
+  },
+  {
+   "id": "N3",
+   "tier": "main",
+   "path": "work",
+   "share_of_people": 0.139,
+   "en": "Responsibility came early. Before you were 20, you were handling things your friends were not.",
+   "hi": "ज़िम्मेदारी जल्दी आ गई थी। 20 की उम्र से पहले ही आप पर वो बातें थीं, जो आपके दोस्तों पर नहीं थीं।",
+   "reviewed": false
+  },
+  {
+   "id": "N4",
+   "tier": "main",
+   "path": "family",
+   "share_of_people": 0.122,
+   "en": "Family or friends ask you before a big decision, even when you are the younger one.",
+   "hi": "बड़ा फ़ैसला लेने से पहले परिवार या दोस्त आपसे पूछते हैं, चाहे आपकी उम्र कम ही क्यों न हो।",
+   "reviewed": false
+  },
+  {
+   "id": "N5",
+   "tier": "main",
+   "path": "work",
+   "share_of_people": 0.067,
+   "en": "You can make a hard thing sound simple. More than one person has told you to teach, guide or write.",
+   "hi": "कठिन बात आपसे आसान होकर निकलती है। एक से ज़्यादा लोगों ने कहा है कि आपको पढ़ाना, राह दिखाना या लिखना चाहिए।",
+   "reviewed": false
+  },
+  {
+   "id": "N6",
+   "tier": "main",
+   "path": "money",
+   "share_of_people": 0.086,
+   "en": "You spend on home, food and comfort before you spend on being seen.",
+   "hi": "आपका पैसा दिखावे से पहले घर, खाने और आराम पर जाता है।",
+   "reviewed": false
+  },
+  {
+   "id": "N7",
+   "tier": "main",
+   "path": "work",
+   "share_of_people": 0.112,
+   "en": "At least one big decision of your life went against your family’s advice, and you would take it again.",
+   "hi": "आपका कम से कम एक बड़ा फ़ैसला परिवार की सलाह के ख़िलाफ़ था, और मौक़ा मिले तो वही फ़ैसला फिर होगा।",
+   "reviewed": false
+  },
+  {
+   "id": "B1",
+   "tier": "main",
+   "path": "mind",
+   "share_of_people": 0.135,
+   "en": "Around {w}, a long chapter ended: a job, a city, a course or a close bond. Life did not go back to how it was.",
+   "hi": "{w} के आसपास एक लंबा दौर ख़त्म हुआ: नौकरी, शहर, पढ़ाई या कोई क़रीबी रिश्ता। उसके बाद ज़िंदगी पहले जैसी नहीं रही।",
+   "reviewed": false
+  },
+  {
+   "id": "B2",
+   "tier": "main",
+   "path": "work",
+   "share_of_people": 0.076,
+   "en": "Between {f} and {t}, your work changed: a new role, a new boss, a new place or a break.",
+   "hi": "{f} से {t} के बीच आपका काम बदला: नया पद, नया अधिकारी, नई जगह या बीच में रुकावट।",
+   "reviewed": false
+  },
+  {
+   "id": "B3",
+   "tier": "main",
+   "path": "marriage",
+   "share_of_people": 0.086,
+   "en": "Between {f} and {t}, one relationship clearly changed: it became official, or it moved apart.",
+   "hi": "{f} से {t} के बीच एक रिश्ता साफ़ तौर पर बदला: या तो पक्का हुआ, या दूर हो गया।",
+   "reviewed": false
+  },
+  {
+   "id": "B4",
+   "tier": "main",
+   "path": "family",
+   "share_of_people": 0.089,
+   "en": "Between {f} and {t}, something big happened around home: a move, repairs, a purchase, or a parent needing you.",
+   "hi": "{f} से {t} के बीच घर से जुड़ी कोई बड़ी बात हुई: घर बदलना, मरम्मत, ख़रीद, या माता-पिता को आपकी ज़रूरत।",
+   "reviewed": false
+  },
+  {
+   "id": "B5",
+   "tier": "main",
+   "path": "work",
+   "share_of_people": 0.127,
+   "en": "Between {f} and {t}, you travelled far or lived away from home, or planning it took up much of your time.",
+   "hi": "{f} से {t} के बीच दूर जाना हुआ, घर से बाहर रहना हुआ, या ऐसी योजना में काफ़ी समय लगा।",
+   "reviewed": false
+  },
+  {
+   "id": "B6",
+   "tier": "main",
+   "path": "money",
+   "share_of_people": 0.126,
+   "en": "Between {f} and {t}, your money changed sharply: income rose or stopped, or a large amount went out.",
+   "hi": "{f} से {t} के बीच पैसों की हालत तेज़ी से बदली: आमदनी बढ़ी या रुकी, या कोई बड़ी रक़म गई।",
+   "reviewed": false
+  },
+  {
+   "id": "B7",
+   "tier": "main",
+   "path": "work",
+   "share_of_people": 0.123,
+   "en": "Around {w}, you took a decision you had put off for years: about work, marriage, home or settling down.",
+   "hi": "{w} के आसपास आपने वो फ़ैसला लिया, जो सालों से टल रहा था: काम, विवाह, घर या कहीं बसने का।",
+   "reviewed": false
+  },
+  {
+   "id": "L1",
+   "tier": "main",
+   "path": "marriage",
+   "share_of_people": 0.053,
+   "en": "Since about {w}, talk of marriage or commitment has become serious.",
+   "hi": "{w} के आसपास से विवाह या रिश्ता पक्का करने की बात गंभीर हुई है।",
+   "reviewed": false
+  },
+  {
+   "id": "L2",
+   "tier": "main",
+   "path": "marriage",
+   "share_of_people": 0.075,
+   "en": "Since about {w}, one relationship has seen delay or distance, and one honest talk is still pending.",
+   "hi": "{w} के आसपास से एक रिश्ते में देरी या दूरी आई है, और एक खुली बातचीत अब भी बाक़ी है।",
+   "reviewed": false
+  },
+  {
+   "id": "L3",
+   "tier": "main",
+   "path": "love",
+   "share_of_people": 0.065,
+   "en": "Since about {w}, someone came close very suddenly, or went away just as suddenly.",
+   "hi": "{w} के आसपास से कोई अचानक बहुत क़रीब आया, या उतनी ही अचानक दूर चला गया।",
+   "reviewed": false
+  },
+  {
+   "id": "L4",
+   "tier": "main",
+   "path": "love",
+   "share_of_people": 0.065,
+   "en": "Since about {w}, someone new has your attention, or an old affection has warmed up again.",
+   "hi": "{w} के आसपास से किसी नए इंसान पर ध्यान गया है, या पुराना लगाव फिर से जागा है।",
+   "reviewed": false
+  },
+  {
+   "id": "L5",
+   "tier": "main",
+   "path": "love",
+   "share_of_people": 0.074,
+   "en": "Since about {w}, there is something you feel for someone and have not told them.",
+   "hi": "{w} के आसपास से किसी के लिए मन में कुछ है, जो अब तक उनसे कहा नहीं गया।",
+   "reviewed": false
+  },
+  {
+   "id": "L6",
+   "tier": "main",
+   "path": "love",
+   "share_of_people": 0.041,
+   "en": "Since about {w}, you have kept one matter of the heart to yourself. Very few people know.",
+   "hi": "{w} के आसपास से दिल की एक बात आपने अपने तक रखी है। बहुत कम लोगों को पता है।",
+   "reviewed": false
+  },
+  {
+   "id": "L7",
+   "tier": "main",
+   "path": "love",
+   "share_of_people": 0.071,
+   "en": "Around {w}, you became more careful about people, and at least one friendship cooled.",
+   "hi": "{w} के आसपास लोगों को लेकर आपकी सावधानी बढ़ी, और कम से कम एक दोस्ती ठंडी पड़ी।",
+   "reviewed": false
+  },
+  {
+   "id": "K1",
+   "tier": "main",
+   "path": "work",
+   "share_of_people": 0.066,
+   "en": "Since about {w}, your workload has grown, but your title or pay has not.",
+   "hi": "{w} के आसपास से काम की ज़िम्मेदारी बढ़ी है, पर पद या पैसा नहीं।",
+   "reviewed": false
+  },
+  {
+   "id": "K2",
+   "tier": "main",
+   "path": "work",
+   "share_of_people": 0.05,
+   "en": "Since about {w}, a new role, offer or bigger piece of work has come up, or talks about it have begun.",
+   "hi": "{w} के आसपास से नए पद, प्रस्ताव या बड़े काम की बात आई है, या बातचीत शुरू हुई है।",
+   "reviewed": false
+  },
+  {
+   "id": "K3",
+   "tier": "main",
+   "path": "work",
+   "share_of_people": 0.107,
+   "en": "Since about {w}, one person or one dispute at work has taken more energy than the work itself.",
+   "hi": "{w} के आसपास से काम पर किसी एक व्यक्ति या विवाद ने, काम से ज़्यादा ऊर्जा ली है।",
+   "reviewed": false
+  },
+  {
+   "id": "K4",
+   "tier": "main",
+   "path": "work",
+   "share_of_people": 0.063,
+   "en": "Since about {w}, you have seriously looked at changing your job or your field, not just thought about it.",
+   "hi": "{w} के आसपास से आपने नौकरी या क्षेत्र बदलने के विकल्प सच में देखे हैं, सिर्फ़ सोचा नहीं।",
+   "reviewed": false
+  },
+  {
+   "id": "K5",
+   "tier": "main",
+   "path": "work",
+   "share_of_people": 0.07,
+   "en": "Since about {w}, another city, another country or higher study has become a real plan.",
+   "hi": "{w} के आसपास से दूसरा शहर, दूसरा देश या ऊँची पढ़ाई अब सिर्फ़ इच्छा नहीं, योजना बन गई है।",
+   "reviewed": false
+  },
+  {
+   "id": "K6",
+   "tier": "main",
+   "path": "work",
+   "share_of_people": 0.114,
+   "en": "Since about {w}, you have started learning or building something of your own beside your main work.",
+   "hi": "{w} के आसपास से मुख्य काम के साथ आपने अपना कुछ सीखना या बनाना शुरू किया है।",
+   "reviewed": false
+  },
+  {
+   "id": "K7",
+   "tier": "main",
+   "path": "work",
+   "share_of_people": 0.062,
+   "en": "Around {w}, someone senior, or your father, made you feel your effort was not seen.",
+   "hi": "{w} के आसपास किसी बड़े अधिकारी या पिता की बात से लगा कि आपकी मेहनत देखी नहीं गई।",
+   "reviewed": false
+  },
+  {
+   "id": "K8",
+   "tier": "main",
+   "path": "work",
+   "share_of_people": 0.074,
+   "en": "Something at work that you have handled for months is close to ending, likely by {t}.",
+   "hi": "काम की कोई बात, जो महीनों से आपके हाथ में है, ख़त्म होने के क़रीब है, शायद {t} तक।",
+   "reviewed": false
+  },
+  {
+   "id": "P1",
+   "tier": "main",
+   "path": "money",
+   "share_of_people": 0.067,
+   "en": "Since about {w}, money comes in but savings do not grow. Family expenses are a big reason.",
+   "hi": "{w} के आसपास से पैसा आता है पर बचत नहीं बढ़ती। परिवार के ख़र्च इसकी बड़ी वजह हैं।",
+   "reviewed": false
+  },
+  {
+   "id": "P2",
+   "tier": "main",
+   "path": "money",
+   "share_of_people": 0.057,
+   "en": "Since about {w}, a new income, a raise or an old due has come in, or is close to it.",
+   "hi": "{w} के आसपास से नई आमदनी, बढ़ोतरी या पुराना बक़ाया मिला है, या मिलने के क़रीब है।",
+   "reviewed": false
+  },
+  {
+   "id": "P3",
+   "tier": "main",
+   "path": "money",
+   "share_of_people": 0.084,
+   "en": "Since about {w}, one large expense came that was not in your plan.",
+   "hi": "{w} के आसपास से एक बड़ा ख़र्च आया, जो आपकी योजना में नहीं था।",
+   "reviewed": false
+  },
+  {
+   "id": "P4",
+   "tier": "main",
+   "path": "money",
+   "share_of_people": 0.072,
+   "en": "Since about {w}, a loan, insurance, tax or shared family money has needed your attention.",
+   "hi": "{w} के आसपास से क़र्ज़, बीमा, कर या परिवार के साझे पैसे पर आपको ध्यान देना पड़ा है।",
+   "reviewed": false
+  },
+  {
+   "id": "P5",
+   "tier": "main",
+   "path": "money",
+   "share_of_people": 0.05,
+   "en": "Since about {w}, you have begun saving in a fixed way, or bought something of lasting value.",
+   "hi": "{w} के आसपास से आपने नियम से बचत शुरू की है, या कोई टिकाऊ क़ीमती चीज़ ली है।",
+   "reviewed": false
+  },
+  {
+   "id": "P6",
+   "tier": "main",
+   "path": "money",
+   "share_of_people": 0.075,
+   "en": "Since about {w}, money you should have received is running late: salary, payment, refund or a loan you gave.",
+   "hi": "{w} के आसपास से जो पैसा मिलना चाहिए था, वो देर से आ रहा है: वेतन, भुगतान, वापसी या दिया हुआ उधार।",
+   "reviewed": false
+  },
+  {
+   "id": "G1",
+   "tier": "main",
+   "path": "family",
+   "share_of_people": 0.072,
+   "en": "Since about {w}, duties at home have grown: a parent’s needs, repairs or property papers.",
+   "hi": "{w} के आसपास से घर की ज़िम्मेदारी बढ़ी है: माता-पिता की ज़रूरत, मरम्मत या संपत्ति के काग़ज़।",
+   "reviewed": false
+  },
+  {
+   "id": "G2",
+   "tier": "main",
+   "path": "family",
+   "share_of_people": 0.065,
+   "en": "Since about {w}, talk of buying, renting or redoing a home, or buying a vehicle, has moved forward.",
+   "hi": "{w} के आसपास से घर लेने, किराए पर लेने, सँवारने या गाड़ी ख़रीदने की बात आगे बढ़ी है।",
+   "reviewed": false
+  },
+  {
+   "id": "G3",
+   "tier": "main",
+   "path": "mind",
+   "share_of_people": 0.063,
+   "en": "Around {w}, there were a few weeks when you wanted to be left alone, and even good company felt tiring.",
+   "hi": "{w} के आसपास कुछ हफ़्ते ऐसे थे जब अकेले रहने का मन था, और अच्छे लोग भी थका रहे थे।",
+   "reviewed": false
+  },
+  {
+   "id": "G4",
+   "tier": "main",
+   "path": "mind",
+   "share_of_people": 0.112,
+   "en": "Since about {w}, your nights have changed: you sleep later, or your mind gets busy when the house goes quiet.",
+   "hi": "{w} के आसपास से आपकी रातें बदली हैं: नींद देर से आती है, या घर शांत होते ही मन दौड़ने लगता है।",
+   "reviewed": false
+  },
+  {
+   "id": "G5",
+   "tier": "main",
+   "path": "mind",
+   "share_of_people": 0.07,
+   "en": "Since about {w}, you have cut down: fewer people, fewer outings and a stricter routine.",
+   "hi": "{w} के आसपास से आपने कटौती की है: कम लोग, कम घूमना और ज़्यादा कसी हुई दिनचर्या।",
+   "reviewed": false
+  },
+  {
+   "id": "S1",
+   "tier": "supporting",
+   "path": "mind",
+   "share_of_people": 0.159,
+   "en": "Something that filled your days before {w} has now moved to the background.",
+   "hi": "{w} से पहले जो बात आपके दिन भर देती थी, वो अब पीछे छूट गई है।",
+   "reviewed": false
+  },
+  {
+   "id": "S2",
+   "tier": "supporting",
+   "path": "work",
+   "share_of_people": 0.162,
+   "en": "You have already begun to wind something up. It should be settled by about {t}.",
+   "hi": "आपने कोई एक बात समेटना शुरू कर दिया है। {t} के आसपास तक वो निपट जानी चाहिए।",
+   "reviewed": false
+  },
+  {
+   "id": "S3",
+   "tier": "supporting",
+   "path": "mind",
+   "share_of_people": 0.081,
+   "en": "Since about {w}, travel or spending has gone up, and proper rest has gone down.",
+   "hi": "{w} के आसपास से आना-जाना या ख़र्च बढ़ा है, और ठीक से आराम घटा है।",
+   "reviewed": false
+  },
+  {
+   "id": "S4",
+   "tier": "supporting",
+   "path": "mind",
+   "share_of_people": 0.082,
+   "en": "Since about {w}, you second-guess decisions that you once took quickly.",
+   "hi": "{w} के आसपास से वो फ़ैसले भी दो बार सोचने पड़ते हैं, जो पहले तुरंत हो जाते थे।",
+   "reviewed": false
+  },
+  {
+   "id": "S5",
+   "tier": "supporting",
+   "path": "money",
+   "share_of_people": 0.085,
+   "en": "Since about {w}, talk at home comes back to money more often than before.",
+   "hi": "{w} के आसपास से घर की बातचीत पहले से ज़्यादा पैसों पर लौट आती है।",
+   "reviewed": false
+  },
+  {
+   "id": "S6",
+   "tier": "supporting",
+   "path": "money",
+   "share_of_people": 0.203,
+   "en": "Since about {w}, a new chance to earn or save has come up.",
+   "hi": "{w} के आसपास से कमाने या बचाने का एक नया मौक़ा सामने आया है।",
+   "reviewed": false
+  },
+  {
+   "id": "S7",
+   "tier": "supporting",
+   "path": "work",
+   "share_of_people": 0.179,
+   "en": "Since about {w}, you push harder for what you want, and other people’s objections stop you less.",
+   "hi": "{w} के आसपास से अपनी बात के लिए आपका ज़ोर बढ़ा है, और दूसरों की आपत्ति कम रोकती है।",
+   "reviewed": false
+  },
+  {
+   "id": "S8",
+   "tier": "supporting",
+   "path": "family",
+   "share_of_people": 0.172,
+   "en": "Since about {w}, home and work have been pulling you in opposite directions.",
+   "hi": "{w} के आसपास से घर और काम आपको दो अलग दिशाओं में खींच रहे हैं।",
+   "reviewed": false
+  },
+  {
+   "id": "S9",
+   "tier": "supporting",
+   "path": "money",
+   "share_of_people": 0.126,
+   "en": "Since about {w}, you check your spending more often than you used to.",
+   "hi": "{w} के आसपास से अपने ख़र्च पर आपकी नज़र पहले से ज़्यादा रहती है।",
+   "reviewed": false
+  },
+  {
+   "id": "S10",
+   "tier": "supporting",
+   "path": "family",
+   "share_of_people": 0.2,
+   "en": "Since about {w}, home, or your mother, has needed more of your time.",
+   "hi": "{w} के आसपास से घर या माँ को आपके ज़्यादा समय की ज़रूरत पड़ी है।",
+   "reviewed": false
+  },
+  {
+   "id": "S11",
+   "tier": "supporting",
+   "path": "work",
+   "share_of_people": 0.186,
+   "en": "Since about {w}, work has taken the biggest share of your week.",
+   "hi": "{w} के आसपास से आपके हफ़्ते का सबसे बड़ा हिस्सा काम ले रहा है।",
+   "reviewed": false
+  },
+  {
+   "id": "S12",
+   "tier": "supporting",
+   "path": "marriage",
+   "share_of_people": 0.188,
+   "en": "Since about {w}, one person, a partner at home or at work, has shaped most of your decisions.",
+   "hi": "{w} के आसपास से आपके ज़्यादातर फ़ैसलों पर एक साथी का असर है, घर में या काम में।",
+   "reviewed": false
+  }
+ ]
+}

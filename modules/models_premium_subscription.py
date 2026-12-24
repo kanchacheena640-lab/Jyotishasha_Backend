@@ -58,6 +58,10 @@ SUBSCRIPTION_PLANS = (
     "GOLD_MONTHLY",
     "GOLD_YEARLY",
     "PLATINUM_YEARLY",
+    # The app's single membership; replaces the three tiers above for new
+    # buyers. Older plans stay valid for whoever holds one.
+    "INNER_SKY_MONTHLY",
+    "INNER_SKY_YEARLY",
 )
 
 # The full lifecycle CurrentEntitlement.status can be in. TRIAL is

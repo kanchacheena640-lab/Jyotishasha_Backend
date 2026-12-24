@@ -76,6 +76,22 @@ GOOGLE_PLAY_PRODUCTS: Dict[str, Dict[str, Any]] = {
         "section": "platinum",
         "price_inr": 3990,
     },
+    # The app's single membership. The prices are proposals until the
+    # products are created in Play Console.
+    "jyotishasha.innersky.monthly": {
+        "plan": "INNER_SKY_MONTHLY",
+        "base_plan_id": "monthly",
+        "billing_cycle": "monthly",
+        "section": "inner_sky",
+        "price_inr": 99,
+    },
+    "jyotishasha.innersky.yearly": {
+        "plan": "INNER_SKY_YEARLY",
+        "base_plan_id": "yearly",
+        "billing_cycle": "yearly",
+        "section": "inner_sky",
+        "price_inr": 799,
+    },
 }
 
 # The exact shape PaymentService and the RTDN dispatcher already

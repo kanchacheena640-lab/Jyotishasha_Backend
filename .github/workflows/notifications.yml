@@ -15,6 +15,10 @@ name: Run Notification Cron
 # scoped --execution-id mode) -- unchanged, still the one manual entry
 # point.
 
+# These times also run on Render (daily-notifications, render.yaml), which is
+# on time. The schedule below is only a backup until that cron is proven, then
+# it goes. A second run sends nothing twice (NotificationLog).
+
 on:
   schedule:
     # 🕒 6:00 AM IST -> morning slot

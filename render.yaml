@@ -91,3 +91,26 @@ services:
         value: "true"
       - key: ACTIVITY_EVENTS_ENVIRONMENT
         value: production
+
+  # The daily notifications (6 AM, 5 PM panchang dismiss, 6 PM IST). GitHub's
+  # schedule started them 5 to 8 hours late, so it stays only as
+  # a backup in .github/workflows/notifications.yml until this one is proven.
+  - type: cron
+    name: daily-notifications
+    env: python
+    schedule: "30 0,11,12 * * *"
+    buildCommand: pip install -r requirements.txt
+    startCommand: python scripts/run_notifications.py
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.11.9"
+      - key: DATABASE_URL
+        sync: false
+      - key: JWT_SECRET_KEY
+        sync: false
+      - key: SECRET_KEY
+        sync: false
+      - key: FCM_SERVICE_ACCOUNT_JSON
+        sync: false
+      - key: ACTIVITY_EVENTS_ENVIRONMENT
+        value: production
