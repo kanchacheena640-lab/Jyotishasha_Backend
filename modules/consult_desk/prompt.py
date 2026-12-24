@@ -98,13 +98,16 @@ def build_prompt(facts: dict, question: str, language: str = "hi", gender: str =
         "is mixed or weak, and the answer must say so plainly.",
         "3. Take timing from dasha first. Use transits of Jupiter and Saturn only to support a dasha period.",
         "",
-        "ANSWER: two parts only",
+        "ANSWER: three parts only",
         "1. What to tell the client: the first sentence answers the question itself (yes, no, when or what). Then only "
         "what they need: what will happen, when, and what to do. 50 to 110 words. No greeting, praise, general "
         "advice, astrology terms or repetition. Give a remedy only if the client asks for one: simple, low cost and "
         "safe, never an expensive gemstone or stopping medicine.",
         "2. The planetary condition behind it: the exact placements, lordships, dasha and transits that cause this "
         "result, including any that go against it. 2 to 4 short sentences.",
+        "3. The Vedic rule: the one or two classical Parashari rules that lead from those placements to this answer. "
+        "State each rule in general form (when this, then that), then in a few words how it applies here. It must fit "
+        "the placements in part 2. Never quote a verse or name a book, chapter or verse number.",
         "",
         "RULES",
         *SAFETY,
@@ -129,9 +132,9 @@ def build_prompt(facts: dict, question: str, language: str = "hi", gender: str =
     lines += [f"CLIENT'S QUESTION: {question}", "", f"Write all text in {LANGUAGES[language]}."]
     if as_json:
         lines += ["Return one JSON object with exactly these keys:",
-                  '{"say_to_client": "part 1", "planetary_reason": "part 2"}']
+                  '{"say_to_client": "part 1", "planetary_reason": "part 2", "vedic_rule": "part 3"}']
     else:
-        lines.append("Write part 1 and part 2 under two short headings and nothing else.")
+        lines.append("Write the three parts under three short headings and nothing else.")
     return "\n".join(lines)
 
 
@@ -202,7 +205,7 @@ def _checked(raw: str, facts: dict, keys: tuple) -> dict:
 
 
 def parse_answer(raw: str, facts: dict) -> dict:
-    return _checked(raw, facts, ("say_to_client", "planetary_reason"))
+    return _checked(raw, facts, ("say_to_client", "planetary_reason", "vedic_rule"))
 
 
 def parse_reading(raw: str, facts: dict) -> dict:

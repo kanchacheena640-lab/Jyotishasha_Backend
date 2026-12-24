@@ -31,7 +31,8 @@ FACTS = build_facts(BIRTH, "career", TODAY)
 
 
 def answer(**over):
-    return {"say_to_client": "Naukri badlegi, {A9.end} ke baad.", "planetary_reason": "Dashmesh barahve bhav me.", **over}
+    return {"say_to_client": "Naukri badlegi, {A9.end} ke baad.", "planetary_reason": "Dashmesh barahve bhav me.",
+            "vedic_rule": "Dashmesh barahve me ho to badlav deri se hota hai.", **over}
 
 
 class VargaTests(unittest.TestCase):
@@ -127,7 +128,7 @@ class TopicTests(unittest.TestCase):
 class PromptTests(unittest.TestCase):
     def test_prompt_has_facts_and_question(self):
         p = build_prompt(FACTS, "Naukri kab badlegi?", history=[{"question": "Pehla?", "answer": "Haan"}])
-        for bit in ("D10 Dashamsa", "CURRENT DASHA", "Naukri kab badlegi?", "Pehla?", "Devanagari", "planetary_reason", "{A3.end}"):
+        for bit in ("D10 Dashamsa", "CURRENT DASHA", "Naukri kab badlegi?", "Pehla?", "Devanagari", "planetary_reason", "vedic_rule", "{A3.end}"):
             self.assertIn(bit, p)
         self.assertNotIn("1990", p.split("ANTARDASHA PERIODS")[0])  # birth date is not sent
 
@@ -142,7 +143,7 @@ class ParseTests(unittest.TestCase):
     def test_dates_come_from_facts(self):
         d, m, y = known_periods(FACTS)["A9"]["end"].split("-")[::-1]
         out = parse_answer(json.dumps(answer(planetary_reason="Ek.\n\n{ T5.start } se.")), FACTS)
-        self.assertEqual(set(out), {"say_to_client", "planetary_reason", "warnings"})
+        self.assertEqual(set(out), {"say_to_client", "planetary_reason", "vedic_rule", "warnings"})
         self.assertIn(f"{d}-{m}-{y} ke baad", out["say_to_client"])
         self.assertRegex(out["planetary_reason"], r"^Ek\. \d{2}-\d{2}-\d{4} se\.$")
         self.assertEqual(out["warnings"], [])
@@ -153,7 +154,7 @@ class ParseTests(unittest.TestCase):
             self.assertEqual(out["warnings"], ["unverified_date"] if flagged else [], text)
 
     def test_unusable_answers_raise(self):
-        for over in ({"say_to_client": ""}, {"planetary_reason": 5}, {"say_to_client": "{A99.end} tak"}, {"say_to_client": "{A9} tak"}):
+        for over in ({"say_to_client": ""}, {"planetary_reason": 5}, {"vedic_rule": None}, {"say_to_client": "{A99.end} tak"}, {"say_to_client": "{A9} tak"}):
             with self.assertRaises(ValueError):
                 parse_answer(json.dumps(answer(**over)), FACTS)
         for raw in ("not json", "[]", "{}", None):
