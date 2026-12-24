@@ -1,11 +1,11 @@
-"""Owner-only Consult Desk: birth details -> charts and a first AI reading, client's questions -> AI answers, and all of it as a PDF."""
+"""Owner-only Consult Desk: birth details -> charts and a first AI reading, client's questions -> AI answers, and all of it as a PDF to save or email."""
 import re
 from datetime import datetime
 
 from flask import Blueprint, Response, jsonify, request
 
-from modules.consult_desk import service
-from modules.consult_desk.facts import build_facts
+from modules.consult_desk import mail, service
+from modules.consult_desk.facts import IST, build_facts
 from modules.consult_desk.pdf import build_pdf
 from modules.consult_desk.prompt import LANGUAGES, build_prompt, build_reading_prompt, parse_reading
 from modules.consult_desk.topics import TOPICS, detect_topic
@@ -17,6 +17,7 @@ routes_consult_desk = Blueprint("routes_consult_desk", __name__)
 
 MAX_HISTORY = 6
 HOURLY_LIMIT = 60
+HOURLY_EMAIL_LIMIT = 30
 MAX_PDF_QUESTIONS = 30
 BIRTH_MESSAGE = "Birth date, time aur place sahi bharo."
 LIMIT_MESSAGE = "Ek ghante ki limit puri ho gayi, thodi der baad try karo."
@@ -83,17 +84,14 @@ def consult_desk_ask():
     return jsonify(body), 200
 
 
-@routes_consult_desk.route("/admin/api/consult-desk/pdf", methods=["POST"])
-@admin_or_bridge_required
-def consult_desk_pdf():
-    """The finished consultation as a PDF. The page sends the texts back; nothing is stored."""
-    data = request.get_json(silent=True)
+def _consultation_pdf(data) -> tuple:
+    """(PDF bytes, None) or (None, error message), from the texts the page sends back."""
     birth = _birth(data) if isinstance(data, dict) else None
     if birth is None:
-        return _bad(BIRTH_MESSAGE)
+        return None, BIRTH_MESSAGE
     language = data.get("language") or "hi"
     if language not in LANGUAGES:
-        return _bad("Unknown language or topic.")
+        return None, "Unknown language or topic."
     turns = [{"question": _clean(t.get("question"), 1000), "say_to_client": _clean(t.get("say_to_client"), 3000),
               "planetary_reason": _clean(t.get("planetary_reason"), 3000),
               "vedic_rule": _clean(t.get("vedic_rule"), 3000),
@@ -101,11 +99,38 @@ def consult_desk_pdf():
              for t in (data.get("turns") if isinstance(data.get("turns"), list) else [])[:MAX_PDF_QUESTIONS]
              if isinstance(t, dict)]
     try:
-        pdf = build_pdf(birth, language, _clean(data.get("name"), 80), _clean(data.get("place"), 200),
-                        data.get("time_quality") == "approx", _clean(data.get("reading"), 3000), turns)
+        return build_pdf(birth, language, _clean(data.get("name"), 80), _clean(data.get("place"), 200),
+                         data.get("time_quality") == "approx", _clean(data.get("reading"), 3000), turns), None
     except BirthTimezoneError as exc:
-        return _bad(str(exc))
+        return None, str(exc)
+
+
+@routes_consult_desk.route("/admin/api/consult-desk/pdf", methods=["POST"])
+@admin_or_bridge_required
+def consult_desk_pdf():
+    """The finished consultation as a PDF. Nothing is stored."""
+    pdf, error = _consultation_pdf(request.get_json(silent=True))
+    if error:
+        return _bad(error)
     return Response(pdf, mimetype="application/pdf", headers={"Cache-Control": "no-store"})
+
+
+@routes_consult_desk.route("/admin/api/consult-desk/email", methods=["POST"])
+@admin_or_bridge_required
+def consult_desk_email():
+    """Email the same PDF to the client. The page polls the job to learn if it was sent."""
+    data = request.get_json(silent=True)
+    to_email = str(data.get("email") or "").strip() if isinstance(data, dict) else ""
+    if not mail.valid_email(to_email):
+        return _bad("Client ka email sahi likho.")
+    pdf, error = _consultation_pdf(data)
+    if error:
+        return _bad(error)
+    if not rate_limit.allow("consult-desk-email", "admin", HOURLY_EMAIL_LIMIT, 3600):
+        return _bad(LIMIT_MESSAGE, 429)
+    name, language, date_dmy = _clean(data.get("name"), 80), data.get("language") or "hi", datetime.now(IST).strftime("%d-%m-%Y")
+    return jsonify({"job_id": service.start_task(
+        lambda: mail.send_summary(to_email, name, language, date_dmy, pdf))}), 200
 
 
 @routes_consult_desk.route("/admin/api/consult-desk/<job_id>", methods=["GET"])
