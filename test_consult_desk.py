@@ -17,7 +17,7 @@ from flask import Flask
 from flask_jwt_extended import JWTManager
 from openai import NotFoundError
 
-from modules.consult_desk import service
+from modules.consult_desk import mail, service
 from modules.consult_desk.facts import build_facts, known_periods, pratyantars
 from modules.consult_desk.prompt import build_prompt, build_reading_prompt, parse_answer, parse_reading
 from modules.consult_desk.topics import detect_topic
@@ -245,6 +245,30 @@ class RouteTests(unittest.TestCase):
         for bad in ({**body, "dob": "15-08-1990"}, {**body, "language": "xx"}, []):
             self.assertEqual(self.client.post(url, json=bad, headers=KEY).status_code, 400)
         self.ai.chat.completions.create.assert_not_called()
+
+    def test_email(self):
+        url = "/admin/api/consult-desk/email"
+        body = {**BIRTH, "name": "Ramesh Sharma", "email": " ramesh@example.com ", "turns": [{"question": "Naukri?", **answer()}]}
+        with mock.patch.object(mail, "_smtp_send") as send, mock.patch.dict(os.environ, {"SENDER_EMAIL": "reports@example.com"}):
+            for language in ("hi", "hinglish", "en"):
+                res = self.client.post(url, json={**body, "language": language}, headers=KEY)
+                self.assertEqual(self.wait(res.get_json()["job_id"]), {"status": "done", "answer": True})
+                msg = send.call_args.args[0]
+                self.assertEqual(msg["To"], "ramesh@example.com")
+                self.assertIn("Ramesh Sharma", msg.get_body(("plain",)).get_content())
+                pdf = next(msg.iter_attachments())
+                self.assertRegex(pdf.get_filename(), r"^Jyotish-Consultation-\d{2}-\d{2}-\d{4}\.pdf$")
+                self.assertTrue(pdf.get_content().startswith(b"%PDF-"))
+            send.side_effect = OSError("smtp down")
+            job = self.wait(self.client.post(url, json=body, headers=KEY).get_json()["job_id"])
+            self.assertEqual(job, {"status": "failed", "error": "OSError"})
+            send.reset_mock()
+            for email in ("", "x", "a@b", "a@b.com, c@d.com", "a@b.com\nBcc: c@d.com", "A <a@b.com>", "a@b..com", None):
+                self.assertEqual(self.client.post(url, json={**body, "email": email}, headers=KEY).status_code, 400, email)
+            self.assertEqual(self.client.post(url, json={**body, "tob": ""}, headers=KEY).status_code, 400)
+            self.assertEqual(self.client.post(url, json=[], headers=KEY).status_code, 400)
+            self.assertEqual(self.client.post(url, json=body).status_code, 401)
+            send.assert_not_called()
 
     def test_model_fallback(self):
         ok = self.ai.chat.completions.create.return_value
