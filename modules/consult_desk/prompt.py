@@ -76,7 +76,7 @@ def _id_rule(as_json: bool) -> str:
 
 
 def build_prompt(facts: dict, question: str, language: str = "hi", gender: str = "", time_quality: str = "exact",
-                 notes: str = "", history: list | None = None, as_json: bool = True, first_reading: str = "") -> str:
+                 notes: str = "", history: list | None = None, as_json: bool = True) -> str:
     sensitive = ", ".join(f"{s['varga']} (within {s['changes_within_minutes']} min)" for s in facts["time_sensitivity"])
     lines = [
         "You are a senior Vedic (Parashari) astrologer helping another astrologer who is in a live one-to-one "
@@ -107,8 +107,6 @@ def build_prompt(facts: dict, question: str, language: str = "hi", gender: str =
         lines.append(f"- The lagna of these charts changes with a small birth-time error: {sensitive}. "
                      "Mention this if your conclusion depends on it.")
     lines += ["", "CALCULATED FACTS", facts_text(facts), ""]
-    if first_reading:
-        lines += [first_reading, ""]
     if gender:
         lines.append(f"Client gender: {gender}")
     if notes:
@@ -137,6 +135,41 @@ def build_prompt(facts: dict, question: str, language: str = "hi", gender: str =
         lines.append("Answer under these headings: direct answer (2 sentences); what to say to the client; reasons for and "
                      "against; timing with dates copied from the facts; simple remedies; two past events to check with the "
                      "client; three likely follow-up questions with answers; how sure you are and why.")
+    return "\n".join(lines)
+
+
+def build_reading_prompt(facts: dict, language: str = "hi", gender: str = "", time_quality: str = "exact") -> str:
+    """The first look at the chart, before any question: one paragraph on the most influential planet."""
+    lines = [
+        "You are a senior Vedic (Parashari) astrologer. Another astrologer has just opened a client's chart in a live "
+        "consultation. They want one paragraph that tells them, in a natural voice, what this chart is about.",
+        "",
+        "TASK",
+        "1. Weigh the whole chart: lordships, houses, dignity, aspects, conjunctions, D9, D10, yogas, the running dasha "
+        "and the slow transits. Choose the one planet that shapes this person's life the most.",
+        "2. Name it and say in plain words why it is the strongest influence here, for good or for bad.",
+        "3. Say what it does to the person's nature, love and marriage, career, money, and health or state of mind. "
+        "Where another planet clearly changes the result, say so.",
+        "4. End with what is going on in life now because of the running dasha and transits, and until when.",
+        "Be specific to this chart: a sentence that would fit anyone is useless. Commit to a clear reading, but call a "
+        "mixed result mixed.",
+        "",
+        "RULES",
+        "- Use only the calculated facts below. Never recalculate or invent a placement, aspect, yoga or date.",
+        "- When you give a time, write only the period id with .start or .end in braces, like {A3.end} or {T5.start}. "
+        "The date is filled in later. Never write a date, month or year yourself.",
+        "- No guarantees. Never predict death, a fatal illness or a pregnancy outcome, and do not frighten.",
+    ]
+    if time_quality != "exact":
+        lines.append("- The birth time is approximate, so do not rest the reading on a divisional lagna or a pratyantar.")
+    lines += ["", "CALCULATED FACTS", facts_text(facts), ""]
+    if gender:
+        lines.append(f"Client gender: {gender}")
+    lines += [
+        f"Write in {LANGUAGES[language]}. Exactly one paragraph of 150 to 220 words: no headings, no lists.",
+        "Return one JSON object with exactly these keys:",
+        '{"planet": "English name of the most influential planet", "paragraph": "the paragraph"}',
+    ]
     return "\n".join(lines)
 
 
@@ -196,3 +229,30 @@ def parse_answer(raw: str, facts: dict) -> dict:
     if set(re.findall(r"\b\d{2}-\d{2}-\d{4}\b", prose)) - known:
         out["warnings"].append("unverified_date")
     return out
+
+
+def parse_reading(raw: str, facts: dict) -> dict:
+    """{"planet", "paragraph", "warnings"} with real dates in place of {A3.end}. Raises ValueError if unusable."""
+    try:
+        data = json.loads(raw)
+    except (TypeError, ValueError):
+        raise ValueError("AI did not return JSON")
+    paragraph = " ".join(_text(data.get("paragraph") if isinstance(data, dict) else None).split())
+    if not paragraph:
+        raise ValueError("AI reading is incomplete")
+    planet = _text(data.get("planet")).title()
+    if planet not in {p["name"] for p in facts["planets"]}:
+        raise ValueError("AI named an unknown planet")
+    # A year outside the braces is one the AI wrote itself, so it was never checked.
+    warnings = ["unverified_date"] if re.search(r"(?<!\d)(?:19|20)\d\d(?!\d)", paragraph) else []
+    periods = known_periods(facts)
+
+    def fill(m: re.Match) -> str:
+        if m[1] not in periods:
+            raise ValueError("AI pointed to an unknown period")
+        return dmy(periods[m[1]][m[2]])
+
+    paragraph = re.sub(r"\{\s*([APT]\d+)\.(start|end)\s*\}", fill, paragraph)
+    if "{" in paragraph or "}" in paragraph:
+        raise ValueError("AI left a period unfilled")
+    return {"planet": planet, "paragraph": paragraph, "warnings": warnings}

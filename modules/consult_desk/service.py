@@ -83,11 +83,11 @@ def _complete(prompt: str) -> tuple:
     return res.choices[0].message.content or "", model
 
 
-def _run(job_id: str, prompt: str, facts: dict) -> None:
+def _run(job_id: str, prompt: str, facts: dict, parse) -> None:
     started = time.monotonic()
     try:
         raw, model = _complete(prompt)
-        job = {"status": "done", "answer": parse_answer(raw, facts), "model": model}
+        job = {"status": "done", "answer": parse(raw, facts), "model": model}
     except Exception as exc:
         logger.error("consult_desk job failed: %s", type(exc).__name__)
         job = {"status": "failed", "error": type(exc).__name__}
@@ -95,8 +95,8 @@ def _run(job_id: str, prompt: str, facts: dict) -> None:
     _save(job_id, job)
 
 
-def start_job(prompt: str, facts: dict) -> str:
+def start_job(prompt: str, facts: dict, parse=parse_answer) -> str:
     job_id = uuid.uuid4().hex
     _save(job_id, {"status": "running"})
-    threading.Thread(target=_run, args=(job_id, prompt, facts), daemon=True).start()
+    threading.Thread(target=_run, args=(job_id, prompt, facts, parse), daemon=True).start()
     return job_id
