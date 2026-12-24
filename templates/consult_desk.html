@@ -27,6 +27,7 @@
   .qa { border-top: 1px solid #ddd3ea; padding-top: 3mm; margin-bottom: 4mm; page-break-inside: avoid; }
   .q { font-weight: 700; page-break-after: avoid; }
   .why { background: #f6f1fb; border-radius: 6px; padding: 2mm 3.5mm; font-size: 10.5pt; }
+  .why p:last-child { margin-bottom: 0; }
   .pb { page-break-before: always; }
   .blocks { display: flex; flex-wrap: wrap; justify-content: space-between; }
   .block { width: 57mm; margin-bottom: 3.5mm; page-break-inside: avoid; font-size: 9pt; line-height: 1.35; }
@@ -67,7 +68,8 @@
 <div class="qa">
   <p class="q">{{ loop.index }}. {{ q.question }}</p>
   <p>{{ q.say_to_client }}</p>
-  <p class="why"><b>{{ t.why }}:</b> {{ q.planetary_reason }}</p>
+  <div class="why"><p><b>{{ t.why }}:</b> {{ q.planetary_reason }}</p>
+  {% if q.vedic_rule %}<p><b>{{ t.rule }}:</b> {{ q.vedic_rule }}</p>{% endif %}</div>
 </div>
 {% endfor %}{% endif %}
 

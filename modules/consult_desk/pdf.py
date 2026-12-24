@@ -29,19 +29,19 @@ TEXT = {
     "hi": {"brand": "ज्योतिष आशा", "title": "ज्योतिष परामर्श", "name": "नाम", "dob": "जन्म तिथि", "tob": "जन्म समय",
            "approx": "अनुमानित", "pob": "जन्म स्थान", "lagna": "लग्न", "rashi": "राशि", "date": "परामर्श तिथि",
            "now": "अभी की दशा", "charts": "कुंडली", "recent": "पिछले कुछ महीनों की स्थिति", "qa": "आपके प्रश्न",
-           "why": "ग्रह स्थिति", "maha": "महादशा", "praty": "प्रत्यंतर दशा",
+           "why": "ग्रह स्थिति", "rule": "वैदिक नियम", "maha": "महादशा", "praty": "प्रत्यंतर दशा",
            "dasha": "महादशा और अंतर्दशा", "running": "अभी चल रही है", "page": "पृष्ठ"},
     "hinglish": {"brand": "Jyotishasha", "title": "Jyotish Paramarsh", "name": "Naam", "dob": "Janm tithi",
                  "tob": "Janm samay", "approx": "andaaza", "pob": "Janm sthan", "lagna": "Lagna", "rashi": "Rashi",
                  "date": "Paramarsh tithi", "now": "Abhi ki dasha", "charts": "Kundali",
-                 "recent": "Pichhle kuch mahino ki sthiti", "qa": "Aapke sawal", "why": "Grah sthiti",
+                 "recent": "Pichhle kuch mahino ki sthiti", "qa": "Aapke sawal", "why": "Grah sthiti", "rule": "Vedic niyam",
                  "maha": "Mahadasha", "praty": "Pratyantar dasha",
                  "dasha": "Mahadasha aur antardasha", "running": "Abhi chal rahi hai",
                  "page": "Page"},
     "en": {"brand": "Jyotishasha", "title": "Astrology consultation", "name": "Name", "dob": "Birth date",
            "tob": "Birth time", "approx": "approximate", "pob": "Birth place", "lagna": "Lagna", "rashi": "Moon sign",
            "date": "Consultation date", "now": "Running dasha", "charts": "Charts", "recent": "The last few months",
-           "qa": "Your questions", "why": "Planetary condition", "maha": "Mahadasha",
+           "qa": "Your questions", "why": "Planetary condition", "rule": "Vedic rule", "maha": "Mahadasha",
            "praty": "Pratyantar dasha", "dasha": "Mahadasha and antardasha",
            "running": "Running now", "page": "Page"},
 }
@@ -65,7 +65,7 @@ def _chart(varga: dict, language: str) -> dict:
 
 
 def build_pdf(birth: dict, language: str, name: str, place: str, approx: bool, reading: str, turns: list) -> bytes:
-    """turns: [{question, say_to_client, planetary_reason, topic}]. Raises BirthTimezoneError on bad birth data."""
+    """turns: [{question, say_to_client, planetary_reason, vedic_rule, topic}]. Raises BirthTimezoneError on bad birth data."""
     topics = [t["topic"] for t in turns] or ["general"]
     facts = build_facts(birth, topics[0], more_topics=tuple(topics[1:]))
     planets = {"hi": PLANETS_HI, "hinglish": PLANETS_ROMAN}.get(language) or {p: p for p in PLANETS_ROMAN}

@@ -96,6 +96,7 @@ def consult_desk_pdf():
         return _bad("Unknown language or topic.")
     turns = [{"question": _clean(t.get("question"), 1000), "say_to_client": _clean(t.get("say_to_client"), 3000),
               "planetary_reason": _clean(t.get("planetary_reason"), 3000),
+              "vedic_rule": _clean(t.get("vedic_rule"), 3000),
               "topic": t.get("topic") if t.get("topic") in TOPICS else "general"}
              for t in (data.get("turns") if isinstance(data.get("turns"), list) else [])[:MAX_PDF_QUESTIONS]
              if isinstance(t, dict)]
