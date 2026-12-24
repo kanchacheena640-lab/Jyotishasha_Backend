@@ -113,7 +113,6 @@ def update_order(order_id):
         return jsonify({"error": "Order not found"}), 404
 
     data = request.get_json()
-    print("[DEBUG] Incoming Data:", data)   # ✅ Add this line to check payload
 
     # Admin Orders P0 fix: minimum contract-level guard against a stale-
     # coordinate mismatch -- a request that CHANGES pob must bring a

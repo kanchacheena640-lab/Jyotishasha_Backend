@@ -164,7 +164,7 @@ def send_text_email(to_email, subject, body):
     confirmations and admin notices). Raises on any SMTP failure, like
     send_email()."""
     _smtp_send(_build_message(to_email, subject, body))
-    print(f"Email sent successfully to {to_email} (no attachment)")
+    print("Email sent successfully (no attachment)")
 
 
 # -------------------
@@ -213,7 +213,7 @@ def send_email(to_email, subject, body, pdf_path, attachment_filename=None):
     )
     settings = _smtp_send(msg)
 
-    print(f"Email sent successfully to {to_email} via {settings['transport']} with attachment {pdf_path}")
+    print(f"Email sent successfully via {settings['transport']} with attachment")
 
 # -------------------
 if __name__ == "__main__":
