@@ -1,11 +1,12 @@
-"""Owner-only Consult Desk: birth details -> charts and a one-paragraph AI reading, then client's questions -> AI answers."""
+"""Owner-only Consult Desk: birth details -> charts and a first AI reading, client's questions -> AI answers, and all of it as a PDF."""
 import re
 from datetime import datetime
 
-from flask import Blueprint, jsonify, request
+from flask import Blueprint, Response, jsonify, request
 
 from modules.consult_desk import service
 from modules.consult_desk.facts import build_facts
+from modules.consult_desk.pdf import build_pdf
 from modules.consult_desk.prompt import LANGUAGES, build_prompt, build_reading_prompt, parse_reading
 from modules.consult_desk.topics import TOPICS, detect_topic
 from modules.reviews import rate_limit
@@ -16,11 +17,22 @@ routes_consult_desk = Blueprint("routes_consult_desk", __name__)
 
 MAX_HISTORY = 6
 HOURLY_LIMIT = 60
+MAX_PDF_QUESTIONS = 30
+BIRTH_MESSAGE = "Birth date, time aur place sahi bharo."
 LIMIT_MESSAGE = "Ek ghante ki limit puri ho gayi, thodi der baad try karo."
 
 
 def _bad(message: str, code: int = 400):
     return jsonify({"error": "invalid_request", "message": message}), code
+
+
+def _birth(data: dict) -> dict | None:
+    dob, tob = str(data.get("dob") or ""), str(data.get("tob") or "")[:5]
+    try:
+        datetime.strptime(f"{dob} {tob}", "%Y-%m-%d %H:%M")
+        return {"dob": dob, "tob": tob, "lat": float(data["lat"]), "lng": float(data["lng"])}
+    except (KeyError, TypeError, ValueError):
+        return None
 
 
 def _clean(value, limit: int) -> str:
@@ -37,12 +49,9 @@ def consult_desk_ask():
     question = _clean(data.get("question"), 1000)
     if not question and not reading:
         return _bad("Client ka sawal likho.")
-    dob, tob = str(data.get("dob") or ""), str(data.get("tob") or "")[:5]
-    try:
-        datetime.strptime(f"{dob} {tob}", "%Y-%m-%d %H:%M")
-        lat, lng = float(data["lat"]), float(data["lng"])
-    except (KeyError, TypeError, ValueError):
-        return _bad("Birth date, time aur place sahi bharo.")
+    birth = _birth(data)
+    if birth is None:
+        return _bad(BIRTH_MESSAGE)
     language = data.get("language") or "hi"
     topic = data.get("topic") or "auto"
     if language not in LANGUAGES or (topic != "auto" and topic not in TOPICS):
@@ -56,7 +65,7 @@ def consult_desk_ask():
         if isinstance(data.get("history"), list) else []
 
     try:
-        facts = build_facts({"dob": dob, "tob": tob, "lat": lat, "lng": lng}, topic)
+        facts = build_facts(birth, topic)
     except BirthTimezoneError as exc:
         return _bad(str(exc))
     if reading:
@@ -72,6 +81,30 @@ def consult_desk_ask():
             return _bad(LIMIT_MESSAGE, 429)
         body["job_id"] = service.start_job(build_prompt(facts, question, **args), facts)
     return jsonify(body), 200
+
+
+@routes_consult_desk.route("/admin/api/consult-desk/pdf", methods=["POST"])
+@admin_or_bridge_required
+def consult_desk_pdf():
+    """The finished consultation as a PDF. The page sends the texts back; nothing is stored."""
+    data = request.get_json(silent=True)
+    birth = _birth(data) if isinstance(data, dict) else None
+    if birth is None:
+        return _bad(BIRTH_MESSAGE)
+    language = data.get("language") or "hi"
+    if language not in LANGUAGES:
+        return _bad("Unknown language or topic.")
+    turns = [{"question": _clean(t.get("question"), 1000), "say_to_client": _clean(t.get("say_to_client"), 3000),
+              "planetary_reason": _clean(t.get("planetary_reason"), 3000),
+              "topic": t.get("topic") if t.get("topic") in TOPICS else "general"}
+             for t in (data.get("turns") if isinstance(data.get("turns"), list) else [])[:MAX_PDF_QUESTIONS]
+             if isinstance(t, dict)]
+    try:
+        pdf = build_pdf(birth, language, _clean(data.get("name"), 80), _clean(data.get("place"), 200),
+                        data.get("time_quality") == "approx", _clean(data.get("reading"), 3000), turns)
+    except BirthTimezoneError as exc:
+        return _bad(str(exc))
+    return Response(pdf, mimetype="application/pdf", headers={"Cache-Control": "no-store"})
 
 
 @routes_consult_desk.route("/admin/api/consult-desk/<job_id>", methods=["GET"])

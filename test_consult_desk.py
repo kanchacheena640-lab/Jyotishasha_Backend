@@ -31,16 +31,7 @@ FACTS = build_facts(BIRTH, "career", TODAY)
 
 
 def answer(**over):
-    past = next(a["id"] for a in FACTS["dasha"]["antardashas"] if a["state"] == "past")
-    future = next(a["id"] for a in FACTS["dasha"]["antardashas"] if a["state"] == "future")
-    return {
-        "direct_answer": "Haan.", "say_to_client": "Aapka samay theek hai.",
-        "reasons": [{"factor": "10th lord", "meaning": "strong", "supports": True}],
-        "timing": [{"period_id": future, "what": "badlav"}], "remedies": ["Surya ko jal"],
-        "past_checks": [{"period_id": past, "ask": "Kya tab job badli thi?"}],
-        "follow_ups": [{"question": "Kab?", "answer": "Agle saal"}],
-        "confidence": {"level": "High", "why": "D1 aur D10 sahmat"}, **over,
-    }
+    return {"say_to_client": "Naukri badlegi, {A9.end} ke baad.", "planetary_reason": "Dashmesh barahve bhav me.", **over}
 
 
 class VargaTests(unittest.TestCase):
@@ -82,6 +73,33 @@ class FactsTests(unittest.TestCase):
         self.assertTrue(all(a["end"] == b["start"] for a, b in zip(rows, rows[1:])))
         self.assertEqual(sum(p["state"] == "current" for p in FACTS["dasha"]["pratyantars"]), 1)
 
+    def test_the_last_five_months_are_covered(self):
+        start = "2026-07-27"
+        rows = FACTS["dasha"]["pratyantars"]
+        self.assertTrue(rows[0]["start"] <= start < rows[0]["end"])
+        self.assertTrue(all(a["end"] == b["start"] for a, b in zip(rows, rows[1:])))
+        self.assertGreater(len({r["antardasha"] for r in rows}), 1)  # the antardasha changed on 16-10-2026
+        for planet in ("Mars", "Jupiter", "Saturn", "Rahu", "Ketu"):
+            stays = [s for s in FACTS["transits"]["stays"] if s["planet"] == planet]
+            self.assertLessEqual(stays[0]["start"], start, planet)
+            self.assertEqual([s["start"] for s in stays], sorted(s["start"] for s in stays))
+            self.assertEqual([s["state"] for s in stays].count("current"), 1)
+
+    def test_dasha_tree_runs_from_birth_without_gaps(self):
+        tree = FACTS["dasha"]["tree"]
+        antars = [a for m in tree for a in m["antardashas"]]
+        praty = [p for a in antars for p in a["pratyantars"]]
+        for rows in (tree, antars, praty):
+            self.assertEqual(rows[0]["start"], BIRTH["dob"])
+            self.assertTrue(all(a["end"] == b["start"] for a, b in zip(rows, rows[1:])))
+            self.assertEqual([r["state"] for r in rows].count("current"), 1)
+        now = next(a for a in antars if a["state"] == "current")
+        self.assertEqual(now["end"], FACTS["dasha"]["current"]["end"])
+
+    def test_more_topics_add_only_their_charts(self):
+        facts = build_facts(BIRTH, "career", TODAY, more_topics=("property", "career"))
+        self.assertEqual([v["varga"] for v in facts["vargas"]], ["D1", "D9", "D10", "D4"])
+
     def test_pratyantars_fill_the_antardasha(self):
         rows = pratyantars("Venus", "2026-01-01", "2027-03-01")
         self.assertEqual((rows[0]["planet"], rows[0]["start"], rows[-1]["end"]), ("Venus", "2026-01-01", "2027-03-01"))
@@ -109,70 +127,52 @@ class TopicTests(unittest.TestCase):
 class PromptTests(unittest.TestCase):
     def test_prompt_has_facts_and_question(self):
         p = build_prompt(FACTS, "Naukri kab badlegi?", history=[{"question": "Pehla?", "answer": "Haan"}])
-        for bit in ("D10 Dashamsa", "CURRENT DASHA", "Naukri kab badlegi?", "Pehla?", "Devanagari", "period_id"):
+        for bit in ("D10 Dashamsa", "CURRENT DASHA", "Naukri kab badlegi?", "Pehla?", "Devanagari", "planetary_reason", "{A3.end}"):
             self.assertIn(bit, p)
         self.assertNotIn("1990", p.split("ANTARDASHA PERIODS")[0])  # birth date is not sent
 
     def test_copy_prompt_has_no_json_and_approx_rule(self):
         p = build_prompt(FACTS, "Q", as_json=False, time_quality="approx")
-        self.assertNotIn("period_id", p)
+        self.assertNotIn("planetary_reason", p)
+        self.assertNotIn("in braces", p)
         self.assertIn("birth time is approximate", p)
 
 
 class ParseTests(unittest.TestCase):
     def test_dates_come_from_facts(self):
-        out = parse_answer(json.dumps(answer()), FACTS)
-        self.assertRegex(out["timing"][0]["start"], r"^\d{2}-\d{2}-\d{4}$")
-        self.assertEqual(out["confidence"]["level"], "high")
+        d, m, y = known_periods(FACTS)["A9"]["end"].split("-")[::-1]
+        out = parse_answer(json.dumps(answer(planetary_reason="Ek.\n\n{ T5.start } se.")), FACTS)
+        self.assertEqual(set(out), {"say_to_client", "planetary_reason", "warnings"})
+        self.assertIn(f"{d}-{m}-{y} ke baad", out["say_to_client"])
+        self.assertRegex(out["planetary_reason"], r"^Ek\. \d{2}-\d{2}-\d{4} se\.$")
         self.assertEqual(out["warnings"], [])
-        self.assertEqual(len(out["past_checks"]), 1)
 
-    def test_invented_or_past_period_is_dropped(self):
-        past = next(k for k, p in known_periods(FACTS).items() if p["end"] < FACTS["today"])
-        out = parse_answer(json.dumps(answer(timing=[{"period_id": "A99", "what": "x"}, {"period_id": past, "what": "y"}])), FACTS)
-        self.assertEqual(out["timing"], [])
-        self.assertIn("timing_dropped", out["warnings"])
+    def test_a_date_written_by_the_ai_is_flagged_unless_it_is_in_the_facts(self):
+        for text, flagged in (("Shaadi 2031 me.", True), ("Shaadi 01-02-2031 ko.", True), ("16-10-2026 se.", False)):
+            out = parse_answer(json.dumps(answer(say_to_client=text)), FACTS)
+            self.assertEqual(out["warnings"], ["unverified_date"] if flagged else [], text)
 
-    def test_invented_date_in_text_is_flagged(self):
-        out = parse_answer(json.dumps(answer(direct_answer="Shaadi 01-02-2031 ko.")), FACTS)
-        self.assertIn("unverified_date", out["warnings"])
-
-    def test_unusable_answers_raise_and_odd_shapes_do_not(self):
+    def test_unusable_answers_raise(self):
+        for over in ({"say_to_client": ""}, {"planetary_reason": 5}, {"say_to_client": "{A99.end} tak"}, {"say_to_client": "{A9} tak"}):
+            with self.assertRaises(ValueError):
+                parse_answer(json.dumps(answer(**over)), FACTS)
         for raw in ("not json", "[]", "{}", None):
             with self.assertRaises(ValueError):
                 parse_answer(raw, FACTS)
-        out = parse_answer(json.dumps(answer(reasons="x", timing=None, remedies="y", past_checks=3, follow_ups=[1], confidence="z")), FACTS)
-        self.assertEqual((out["reasons"], out["remedies"], out["confidence"]["level"]), ([], [], "medium"))
+            with self.assertRaises(ValueError):
+                parse_reading(raw, FACTS)
 
 
 class ReadingTests(unittest.TestCase):
-    def read(self, paragraph, planet="Jupiter"):
-        return parse_reading(json.dumps({"planet": planet, "paragraph": paragraph}), FACTS)
-
-    def test_prompt_has_the_whole_chart(self):
+    def test_prompt_asks_for_the_last_months_not_the_nature(self):
         p = build_reading_prompt(FACTS, "en", "female", "approx")
-        for bit in ("D9 Navamsa", "D10 Dashamsa", "CURRENT DASHA", "SLOW PLANET STAYS", "love and marriage", "career",
+        for bit in ("27-07-2026 to 24-12-2026", "Do not describe their nature", "D9 Navamsa", "CURRENT DASHA", "[past]",
                     "Client gender: female", "birth time is approximate", "simple spoken English"):
             self.assertIn(bit, p)
 
-    def test_dates_come_from_the_facts(self):
-        a9 = known_periods(FACTS)["A9"]
-        d, m, y = a9["end"].split("-")[::-1]
-        out = self.read("Pehla.\n\nYe {A9.end} tak, phir { T5.start } se.")
-        self.assertIn(f"Ye {d}-{m}-{y} tak", out["paragraph"])
-        self.assertNotIn("\n", out["paragraph"])
-        self.assertEqual(out["warnings"], [])
-
-    def test_a_year_written_by_the_ai_is_flagged(self):
-        self.assertEqual(self.read("Shaadi 2031 me.")["warnings"], ["unverified_date"])
-
-    def test_unusable_readings_raise(self):
-        for paragraph, planet in (("", "Jupiter"), ("x", "Pluto"), ("{A99.end} tak", "Jupiter"), ("{A9} tak", "Jupiter"), (5, "Jupiter")):
-            with self.assertRaises(ValueError):
-                self.read(paragraph, planet)
-        for raw in ("not json", "[]", None):
-            with self.assertRaises(ValueError):
-                parse_reading(raw, FACTS)
+    def test_one_paragraph(self):
+        out = parse_reading(json.dumps({"paragraph": "Pehla.\n\nYe {A9.end} tak."}), FACTS)
+        self.assertRegex(out["paragraph"], r"^Pehla\. Ye \d{2}-\d{2}-\d{4} tak\.$")
 
 
 class RouteTests(unittest.TestCase):
@@ -222,15 +222,28 @@ class RouteTests(unittest.TestCase):
 
     def test_reading_needs_no_question(self):
         self.ai.chat.completions.create.return_value.choices[0].message.content = json.dumps(
-            {"planet": "jupiter", "paragraph": "Guru sabse prabhavshali hai, {A9.end} tak."})
+            {"paragraph": "Kaam ka dabav {A9.end} tak."})
         res = self.ask(question="", reading=True)
         self.assertEqual(res.status_code, 200, res.get_json())
         job = self.wait(res.get_json()["job_id"])
-        self.assertEqual((job["status"], job["answer"]["planet"]), ("done", "Jupiter"))
+        self.assertEqual(job["status"], "done")
         self.assertRegex(job["answer"]["paragraph"], r"\d{2}-\d{2}-\d{4} tak")
         sent = self.ai.chat.completions.create.call_args.kwargs["messages"][0]["content"]
-        self.assertIn("most influential planet", sent)
+        self.assertIn("last 4 to 5 months", sent)
         self.assertNotIn("Secret Client", sent)
+
+    def test_pdf(self):
+        body = {**BIRTH, "name": "Ramesh <b>Sharma", "place": "New Delhi", "reading": "एक पैरा।",
+                "turns": [{"question": "Naukri?", "topic": "property", **answer()}, {"topic": "xx"}, 5]}
+        url = "/admin/api/consult-desk/pdf"
+        for language in ("hi", "hinglish", "en"):
+            res = self.client.post(url, json={**body, "language": language}, headers=KEY)
+            self.assertEqual((res.status_code, res.mimetype, res.data[:5]), (200, "application/pdf", b"%PDF-"))
+        self.assertEqual(self.client.post(url, json={**BIRTH}, headers=KEY).status_code, 200)
+        self.assertEqual(self.client.post(url, json=body).status_code, 401)
+        for bad in ({**body, "dob": "15-08-1990"}, {**body, "language": "xx"}, []):
+            self.assertEqual(self.client.post(url, json=bad, headers=KEY).status_code, 400)
+        self.ai.chat.completions.create.assert_not_called()
 
     def test_model_fallback(self):
         ok = self.ai.chat.completions.create.return_value
