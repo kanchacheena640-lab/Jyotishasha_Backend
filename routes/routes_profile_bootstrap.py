@@ -166,8 +166,9 @@ def bootstrap_user_profile():
         except ValueError as exc:
             return jsonify(ok=False, error="invalid_language", message=str(exc)), 400
 
-        print(f"[DOB CHECK] trace_id={trace_id} dob={dob!r} tob={tob!r} pob={pob!r} "
-              f"lat={lat!r} lng={lng!r}")
+        # Presence only: birth details are personal data and stay out of the logs.
+        print(f"[DOB CHECK] trace_id={trace_id} dob={bool(dob)} tob={bool(tob)} pob={bool(pob)} "
+              f"lat={lat is not None} lng={lng is not None}")
 
         if not dob:
             return jsonify({"ok": False, "error": "DOB is required"}), 400
