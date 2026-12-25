@@ -44,7 +44,7 @@ jobs:
           # campaign-c-worker job already sets.
           ACTIVITY_EVENTS_ENVIRONMENT: production
           # Required by the Google Play revocation reconciliation added in
-          # d51d63a (SubscriptionStateSyncService._check_google_revocation()
+          # d51d63a (SubscriptionStateSyncService._check_google_state()
           # -> GooglePlayProvider.verify_subscription_purchase() ->
           # config/google_play_config.py::get_android_publisher_session()).
           # Without these, that live check fails closed with a structured
