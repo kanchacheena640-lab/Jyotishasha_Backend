@@ -5,6 +5,7 @@ from services.panchang_engine import calculate_panchang, _tithi_number_at, _tith
 from services.sun_calc import calculate_sunrise_sunset
 from services.moon_calc import get_moon_rise_set
 from services.lunar_month_engine import get_shivratri_type
+from services.place_time import IST
 
 
 
@@ -156,7 +157,7 @@ def find_next_pradosh(start_date, lat, lon, language="en", days_ahead=45):
         return None
 
     paksha = record["paksha"]
-    sunset_minute = datetime.fromisoformat(record["sunset"]).replace(tzinfo=None, second=0, microsecond=0)
+    sunset_minute = datetime.fromisoformat(record["sunset"]).replace(second=0, microsecond=0)
     return {
         "type": "pradosh",
         "name_en": f"{paksha['en']} Pradosh Vrat",
@@ -165,7 +166,7 @@ def find_next_pradosh(start_date, lat, lon, language="en", days_ahead=45):
         "date": record["date"],
         "paksha": paksha["en"],
         "sunset_time": sunset_minute.strftime("%H:%M"),
-        "tithi_at_sunset": _tithi_number_at(sunset_minute),
+        "tithi_at_sunset": _tithi_number_at(sunset_minute.astimezone(IST).replace(tzinfo=None)),
         "vrat_name_en": record["name"]["en"],
         "vrat_name_hi": record["name"]["hi"],
         "puja_muhurat": record["puja_muhurat"],

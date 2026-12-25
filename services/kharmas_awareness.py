@@ -27,6 +27,7 @@ reported as basis "ist_calendar_day".
 """
 
 import copy
+from contextvars import ContextVar
 from datetime import date, datetime, time, timedelta
 
 from lahiri_mode import ensure_lahiri_mode
@@ -38,7 +39,18 @@ from services.kharmas_engine import (
     observance_supported,
 )
 from services.sankranti_engine import RASHI_NAMES_EN, RASHI_NAMES_HI
+from services.place_time import place_tz, zone
 from services.sun_calc import calculate_sunrise_sunset
+
+# Zone (IANA name) the current request's texts and times are written in; None = India.
+_TZ = ContextVar("kharmas_awareness_tz", default=None)
+
+
+def _clock(lang):
+    """What a printed time is called: "IST" in India, else the place's local time."""
+    if _TZ.get() is None:
+        return "IST"
+    return "स्थानीय समय" if lang == "hi" else "local time"
 
 POLICY = {
     "marriage": "badge",
@@ -116,14 +128,14 @@ def _d(d, lang):
 
 
 def _dt(dt, lang):
-    dt = dt.astimezone(IST)
+    dt = dt.astimezone(zone(_TZ.get()))
     if lang == "hi":
         return f"{_d(dt.date(), lang)}, {dt:%H:%M}"
     return f"{_d(dt.date(), lang)}, {dt.strftime('%I:%M %p').lstrip('0')}"
 
 
 def _iso(dt):
-    return dt.astimezone(IST).isoformat(timespec="seconds")
+    return dt.astimezone(zone(_TZ.get())).isoformat(timespec="seconds")
 
 
 def _period_name(p, lang):
@@ -134,8 +146,8 @@ def _period_name(p, lang):
 
 def _period_span(p, lang):
     if lang == "hi":
-        return f"{_dt(p['start'], lang)} से {_dt(p['end'], lang)} IST तक"
-    return f"{_dt(p['start'], lang)} to {_dt(p['end'], lang)} IST"
+        return f"{_dt(p['start'], lang)} से {_dt(p['end'], lang)} {_clock(lang)} तक"
+    return f"{_dt(p['start'], lang)} to {_dt(p['end'], lang)} {_clock(lang)}"
 
 
 def _day_phrase(civil_date, window, lang):
@@ -148,8 +160,8 @@ def _day_phrase(civil_date, window, lang):
         return (f"the IST calendar day {_d(civil_date, lang)} (00:00–24:00 IST; a sunrise-based "
                 f"Hindu day is not available for this location)")
     if lang == "hi":
-        return f"{_d(civil_date, lang)} का हिंदू दिन (सूर्योदय {_dt(ws, lang)} से अगले सूर्योदय {_dt(we, lang)} IST तक)"
-    return f"the Hindu day of {_d(civil_date, lang)} (sunrise {_dt(ws, lang)} to next sunrise {_dt(we, lang)} IST)"
+        return f"{_d(civil_date, lang)} का हिंदू दिन (सूर्योदय {_dt(ws, lang)} से अगले सूर्योदय {_dt(we, lang)} {_clock(lang)} तक)"
+    return f"the Hindu day of {_d(civil_date, lang)} (sunrise {_dt(ws, lang)} to next sunrise {_dt(we, lang)} {_clock(lang)})"
 
 
 def _advisory(activity, p, overlap, boundary, civil_date, window, lang):
@@ -164,11 +176,11 @@ def _advisory(activity, p, overlap, boundary, civil_date, window, lang):
     at = _dt(boundary["dt"], lang)
     if boundary["type"] == "starts":
         if lang == "hi":
-            return f"{day} में खरमास शुरू होता है: {sank} {at} IST पर। {name} {_dt(p['end'], lang)} IST तक रहेगा। {act}"
-        return f"Kharmas begins within {day}: {sank} is at {at} IST. {name} lasts until {_dt(p['end'], lang)} IST. {act}"
+            return f"{day} में खरमास शुरू होता है: {sank} {at} {_clock(lang)} पर। {name} {_dt(p['end'], lang)} {_clock(lang)} तक रहेगा। {act}"
+        return f"Kharmas begins within {day}: {sank} is at {at} {_clock(lang)}. {name} lasts until {_dt(p['end'], lang)} {_clock(lang)}. {act}"
     if lang == "hi":
-        return f"{day} में खरमास समाप्त होता है: {sank} {at} IST पर। {name} {_dt(p['start'], lang)} IST से चल रहा था। {act}"
-    return f"Kharmas ends within {day}: {sank} is at {at} IST. {name} began on {_dt(p['start'], lang)} IST. {act}"
+        return f"{day} में खरमास समाप्त होता है: {sank} {at} {_clock(lang)} पर। {name} {_dt(p['start'], lang)} {_clock(lang)} से चल रहा था। {act}"
+    return f"Kharmas ends within {day}: {sank} is at {at} {_clock(lang)}. {name} began on {_dt(p['start'], lang)} {_clock(lang)}. {act}"
 
 
 # ----------------------------------------------------------------------------
@@ -183,8 +195,8 @@ def _calendar_window(d):
 def _day_window(d, lat, lon, sunrise_ok):
     """(start, end, basis) of the day evaluated for civil date d."""
     if sunrise_ok:
-        sr, _ = calculate_sunrise_sunset(d, lat, lon)
-        sr_next, _ = calculate_sunrise_sunset(d + timedelta(days=1), lat, lon)
+        sr, _ = calculate_sunrise_sunset(d, lat, lon, tz=_TZ.get())
+        sr_next, _ = calculate_sunrise_sunset(d + timedelta(days=1), lat, lon, tz=_TZ.get())
         if sr is not None and sr_next is not None and sr < sr_next:
             return sr.astimezone(IST), sr_next.astimezone(IST), BASIS_SUNRISE
     return _calendar_window(d)
@@ -225,7 +237,9 @@ def annotate_muhurat_results(activity, results, lat, lon, language, window_start
     ensure_lahiri_mode()
     lang = "hi" if language == "hi" else "en"
     lat, lon = float(lat), float(lon)
-    sunrise_ok = observance_supported(lat, lon)
+    tz = place_tz(lat, lon)
+    _TZ.set(tz)
+    sunrise_ok = tz is not None or observance_supported(lat, lon)
 
     out = copy.deepcopy(list(results))
     item_dates = [date.fromisoformat(str(x["date"])[:10]) for x in out]
@@ -235,8 +249,8 @@ def annotate_muhurat_results(activity, results, lat, lon, language, window_start
                                       datetime.combine(hi, time.min, tzinfo=IST))
 
     for item, d in zip(out, item_dates):
-        # Fast reject: the evaluated day always lies within [d 00:00, d+2 00:00) IST.
-        coarse = (datetime.combine(d, time.min, tzinfo=IST), datetime.combine(d + timedelta(days=2), time.min, tzinfo=IST))
+        # Fast reject: the evaluated day always lies within [d-1 00:00, d+2 00:00) IST.
+        coarse = (datetime.combine(d - timedelta(days=1), time.min, tzinfo=IST), datetime.combine(d + timedelta(days=2), time.min, tzinfo=IST))
         if not any(p["start"] < coarse[1] and p["end"] > coarse[0] for p in intervals):
             continue
         window = _day_window(d, lat, lon, sunrise_ok)
@@ -251,7 +265,7 @@ def annotate_muhurat_results(activity, results, lat, lon, language, window_start
             "boundary": None if boundary is None else {
                 "type": boundary["type"],
                 "ingress": _iso(boundary["dt"]),
-                "ingress_civil_date": boundary["dt"].astimezone(IST).date().isoformat(),
+                "ingress_civil_date": boundary["dt"].astimezone(zone(_TZ.get())).date().isoformat(),
                 "sankranti": SANKRANTI_NAMES[lang][boundary["sign"]],
             },
             "day_window": {

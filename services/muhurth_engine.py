@@ -2,6 +2,7 @@
 import json, logging, os
 from datetime import datetime, timedelta, date
 from services.panchang_engine import calculate_panchang
+from services.place_time import place_tz, today_at
 
 logger = logging.getLogger(__name__)
 
@@ -13,7 +14,7 @@ def _panchang_or_skip(d, lat, lon, skipped):
     never turns a whole month/window into an error, and is never silently dropped.
     """
     try:
-        return calculate_panchang(d, lat, lon, "en")
+        return calculate_panchang(d, lat, lon, "en", tz=place_tz(lat, lon))
     except Exception:
         logger.exception("Muhurth: Panchang calculation failed for %s", d)
         if skipped is not None:
@@ -190,7 +191,7 @@ def next_best_dates(activity, lat, lon, days=30, top_k=10, language="en", skippe
     language = "en"
 
     rules, file_path = _load_rules(activity)
-    today = datetime.now().date()
+    today = today_at(lat, lon)
 
     out = []
 

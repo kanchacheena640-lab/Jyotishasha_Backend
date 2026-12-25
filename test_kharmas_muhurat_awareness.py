@@ -26,6 +26,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from flask import Flask  # noqa: E402
 
 import services.kharmas_awareness as ka  # noqa: E402
+from services.place_time import today_at  # noqa: E402
 from services import kharmas_engine as ke  # noqa: E402
 from services.muhurth_engine import next_best_dates_for_month  # noqa: E402
 import routes.routes_panchang as rp  # noqa: E402
@@ -134,17 +135,18 @@ check("Hindi advisories and notices are in Devanagari; English ones contain none
       hi_texts and all(re.search(r"[ऀ-ॿ]", t) for t in hi_texts) and en_texts and not any(re.search(r"[ऀ-ॿ]", t) for t in en_texts),
       (len(hi_texts), len(en_texts)))
 
-print("\n[4] IST calendar-day fallback is explicit")
+print("\n[4] Places abroad use their own sunrise and clock; the calendar-day fallback is explicit")
 ny, nyaw = ka.annotate_muhurat_results("marriage", [item("2026-12-30"), item("2026-12-16")], *NYC, "en",
                                        date(2026, 12, 1), date(2027, 1, 1))
-check("out-of-region (New York): basis ist_calendar_day, window 00:00-24:00 IST, note in advisory",
-      all(x["kharmas"]["day_window"]["basis"] == "ist_calendar_day" for x in ny)
-      and ny[0]["kharmas"]["day_window"]["start"] == "2026-12-30T00:00:00+05:30"
-      and ny[0]["kharmas"]["day_window"]["end"] == "2026-12-31T00:00:00+05:30"
-      and "IST calendar day 30 Dec 2026" in ny[0]["kharmas"]["advisory"]
-      and "not available for this location" in ny[0]["kharmas"]["advisory"] and nyaw["day_basis"] == "ist_calendar_day")
+check("New York: sunrise to sunrise on its own clock, no IST in the text",
+      all(x["kharmas"]["day_window"]["basis"] == ka.BASIS_SUNRISE for x in ny)
+      and ny[0]["kharmas"]["day_window"]["start"].startswith("2026-12-30T07:")
+      and ny[0]["kharmas"]["day_window"]["end"].startswith("2026-12-31T07:")
+      and ny[0]["kharmas"]["day_window"]["start"].endswith("-05:00")
+      and "local time" in ny[0]["kharmas"]["advisory"] and "IST" not in ny[0]["kharmas"]["advisory"]
+      and nyaw["day_basis"] == ka.BASIS_SUNRISE, ny[0]["kharmas"])
 nyhi, _ = ka.annotate_muhurat_results("marriage", [item("2026-12-30")], *NYC, "hi", date(2026, 12, 1), date(2027, 1, 1))
-check("Hindi fallback note", "IST कैलेंडर दिन" in nyhi[0]["kharmas"]["advisory"])
+check("Hindi: local time", "स्थानीय समय" in nyhi[0]["kharmas"]["advisory"] and "IST" not in nyhi[0]["kharmas"]["advisory"])
 orig_sr = ka.calculate_sunrise_sunset
 ka.calculate_sunrise_sunset = lambda *a, **k: (None, None)
 try:
@@ -204,7 +206,7 @@ check("month without Kharmas: block present, periods [], notice null, no item me
       and all("kharmas" not in x for x in r["results"]))
 lst = quiet(client.post, "/api/muhurth/list", json={"activity": "grah_pravesh", "latitude": LKO[0], "longitude": LKO[1], "days": 60}).get_json()
 check("list API: awareness block with window = today .. today+60",
-      "kharmas_awareness" in lst and lst["kharmas_awareness"]["window"]["start"] == datetime.now().date().isoformat())
+      "kharmas_awareness" in lst and lst["kharmas_awareness"]["window"]["start"] == today_at(*LKO).isoformat())
 lv = quiet(client.post, "/api/muhurth/list", json={"activity": "vehicle", "latitude": LKO[0], "longitude": LKO[1], "days": 60}).get_json()
 check("list API: vehicle has no awareness keys", "kharmas_awareness" not in lv and all("kharmas" not in x for x in lv["results"]))
 check("activity alias 'grah-pravesh' maps to the same policy", ka.awareness_level("grah-pravesh") == "badge")

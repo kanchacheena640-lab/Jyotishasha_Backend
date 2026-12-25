@@ -846,6 +846,8 @@ def calculate_panchang(date, lat, lon, language="en", ref_dt_ist=None, tz=None):
         "bhadra": bhadra,
         "ayanamsa": "Lahiri",
         "timezone": tz or "Asia/Kolkata",
+        # The place's clock on this day (noon: past any clock change), in minutes ahead of UTC.
+        "utc_offset_minutes": int(datetime(date.year, date.month, date.day, 12, tzinfo=out_tz or _IST_ZONE).utcoffset().total_seconds() // 60),
 
         # ✅ New non-breaking field
         "chaughadiya": chaughadiya,
