@@ -58,7 +58,7 @@ codebase's "let it propagate" rule, scoped only to the batch loop.
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from typing import Iterable, Optional
 
 from modules.entitlement import EntitlementService, EntitlementWriteResult
@@ -106,14 +106,26 @@ from modules.subscription.subscription_state_sync_models import (
 #                                      already dispatches
 #                                      SUBSCRIPTION_EXPIRED to).
 #
-# Every other outcome -- ACTIVE, CANCELED (still entitled until period
-# end), IN_GRACE_PERIOD, ON_HOLD, PAUSED, PENDING, any verification
+#   VERIFIED + ACTIVE or CANCELED
+#     with a LATER expiry than ours -- Google renewed (charged) the
+#                                      subscription and we missed the RTDN.
+#                                      -> SubscriptionService.
+#                                      renew_subscription(), so a paying
+#                                      member never lapses.
+#
+# Every other outcome -- ACTIVE/CANCELED with no later expiry (still
+# entitled until period end), IN_GRACE_PERIOD, ON_HOLD, PAUSED, PENDING,
+# any verification
 # error/exception, or no resolvable Google Play purchase mapping at
 # all -- is deliberately inconclusive here and falls back to the
 # existing, unmodified, purely time-based behavior below. This never
 # revokes on an assumption, and never touches legitimate
 # grace/account-hold handling.
 _GOOGLE_LIVE_EXPIRED_STATE = "SUBSCRIPTION_STATE_EXPIRED"
+_GOOGLE_LIVE_PAID_STATES = (
+    "SUBSCRIPTION_STATE_ACTIVE",
+    "SUBSCRIPTION_STATE_CANCELED",
+)
 
 # How long a lapsed ACTIVE subscription stays in GRACE before this
 # service finalizes it to EXPIRED. Set to 0 to skip grace entirely and
@@ -121,6 +133,13 @@ _GOOGLE_LIVE_EXPIRED_STATE = "SUBSCRIPTION_STATE_EXPIRED"
 DEFAULT_GRACE_PERIOD_DAYS = 3
 
 DEFAULT_BATCH_SIZE = 500
+
+
+def _naive_utc(value: datetime) -> datetime:
+    """The entitlement columns are naive UTC; Google's times carry an offset."""
+    if value.tzinfo is None:
+        return value
+    return value.astimezone(timezone.utc).replace(tzinfo=None)
 
 
 class SubscriptionStateSyncService:
@@ -167,10 +186,12 @@ class SubscriptionStateSyncService:
             # Google Play refund/revocation reconciliation (checked on
             # EVERY sweep, before any date-based decision -- not just
             # at the moment a transition would otherwise fire) -- see
-            # _check_google_revocation()'s own docstring.
-            revocation = self._check_google_revocation(profile_id)
-            if revocation is not None:
-                return revocation
+            # _check_google_state()'s own docstring.
+            google = self._check_google_state(
+                profile_id, snapshot.subscription.expires_at,
+            )
+            if google is not None:
+                return google
 
             if snapshot.subscription.expires_at is not None and now >= snapshot.subscription.expires_at:
                 if self._grace_period_days > 0:
@@ -186,9 +207,11 @@ class SubscriptionStateSyncService:
             # or correctly) sitting in GRACE self-heal to REFUNDED/
             # EXPIRED the very next sweep, rather than waiting out the
             # full grace window first.
-            revocation = self._check_google_revocation(profile_id)
-            if revocation is not None:
-                return revocation
+            google = self._check_google_state(
+                profile_id, snapshot.subscription.expires_at,
+            )
+            if google is not None:
+                return google
 
             if snapshot.subscription.expires_at is not None:
                 grace_deadline = snapshot.subscription.expires_at + timedelta(
@@ -208,7 +231,9 @@ class SubscriptionStateSyncService:
     # ------------------------------------------------------------
     # Google Play refund/revocation reconciliation
     # ------------------------------------------------------------
-    def _check_google_revocation(self, profile_id: int) -> Optional[EntitlementWriteResult]:
+    def _check_google_state(
+        self, profile_id: int, expires_at: Optional[datetime],
+    ) -> Optional[EntitlementWriteResult]:
         """
         Resolves this profile's current Google Play purchase (via the
         EXISTING SubscriptionPurchaseMapping table -- never fabricated,
@@ -225,7 +250,9 @@ class SubscriptionStateSyncService:
         Google state was found and dispatched through the existing
         canonical SubscriptionService method (record_refund /
         expire_subscription -- the SAME methods the RTDN pipeline
-        already uses for the equivalent notification types). Returns
+        already uses for the equivalent notification types), or if
+        Google's expiry is later than `expires_at`, ours (a renewal we
+        were not told about -> renew_subscription). Returns
         None -- meaning "no opinion, proceed with the existing
         time-based logic unchanged" -- for every other case: no
         resolvable Google Play mapping, a non-Google-Play store, any
@@ -265,6 +292,20 @@ class SubscriptionStateSyncService:
             and verification.purchase_state == _GOOGLE_LIVE_EXPIRED_STATE
         ):
             return self._subscription_service.expire_subscription(profile_id)
+
+        if (
+            verification.verification_status == GooglePlayVerificationStatus.VERIFIED
+            and verification.purchase_state in _GOOGLE_LIVE_PAID_STATES
+            and verification.expiry_time is not None
+            and expires_at is not None
+        ):
+            google_expiry = _naive_utc(verification.expiry_time)
+            if google_expiry > max(_naive_utc(expires_at), datetime.utcnow()):
+                return self._subscription_service.renew_subscription(
+                    profile_id,
+                    expires_at=google_expiry,
+                    transaction_reference=verification.order_id,
+                )
 
         return None
 
