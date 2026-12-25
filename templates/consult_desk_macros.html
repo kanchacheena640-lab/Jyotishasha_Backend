@@ -1,0 +1,14 @@
+{% macro rows(items) %}<table>{% for r in items %}<tr{% if r.state == "current" %} class="on"{% endif %}><td>{{ planet(r.planet) }}</td><td>{{ dmy(r.start) }}</td><td>{{ dmy(r.end) }}</td></tr>{% endfor %}</table>{% endmacro %}
+{% macro chart_grid(charts) %}<div class="charts">
+{% for c in charts %}
+  <div class="chart"><b>{{ c.title }}</b>
+    <div class="box">
+      <svg viewBox="0 0 400 400" width="54mm" height="54mm" xmlns="http://www.w3.org/2000/svg"><g fill="none" stroke="#5b2a86" stroke-width="2"><rect x="1" y="1" width="398" height="398"/><path d="M0 0L400 400M400 0L0 400M200 0L0 200L200 400L400 200Z"/></g></svg>
+      {% for h in c.cells %}<div class="cell" style="left: {{ h.left }}%; top: {{ h.top }}%"><i>{{ h.sign }}</i>{% for r in h.rows %}<br>{{ r }}{% endfor %}</div>{% endfor %}
+    </div>
+  </div>
+{% endfor %}
+</div>{% endmacro %}
+{% macro maha_blocks(tree) %}<div class="blocks">
+{% for m in tree %}<div class="block"><div class="head">{{ planet(m.planet) }} {{ t.maha }}<span>{{ dmy(m.start) }} – {{ dmy(m.end) }}</span></div>{{ rows(m.antardashas) }}</div>{% endfor %}
+</div>{% endmacro %}

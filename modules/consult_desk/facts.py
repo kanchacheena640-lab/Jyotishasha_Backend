@@ -174,6 +174,8 @@ def build_facts(birth: dict, topic: str, today: date | None = None, more_topics:
             "vargottama": varga_sign(p["longitude"], "D9") == p["sign"],
         })
     by_name = {r["name"]: r for r in rows}
+    moon = next(p for p in grahas if p["name"] == "Moon")
+    manglik = kundali["yogas"]["manglik_dosh"]
 
     houses = []
     for h in range(1, 13):
@@ -196,6 +198,11 @@ def build_facts(birth: dict, topic: str, today: date | None = None, more_topics:
         "topic": topic, "focus_houses": spec["houses"], "karakas": spec["karakas"],
         "lagna": {"sign": lagna, "degree": asc["degree"], "nakshatra": asc["nakshatra"], "pada": asc["pada"]},
         "moon_sign": moon_sign,
+        # Exact degree in the sign, for the matching (the chart's own degree is rounded).
+        "moon": {"rashi": moon["sign"], "degree": moon["longitude"] % 30, "nakshatra": moon["nakshatra"], "pada": moon["pada"]},
+        "mangal": {"strength": manglik["evaluation"]["final_strength"], "eased_by": manglik["evaluation"]["mitigations"],
+                   "from_lagna": manglik["context"]["mars_house_from_lagna"],
+                   "from_moon": manglik["context"]["mars_house_from_moon"]},
         "planets": rows, "houses": houses,
         "vargas": [build_varga(planets, v) for v in varga_names],
         "yogas": yogas,
@@ -207,7 +214,9 @@ def build_facts(birth: dict, topic: str, today: date | None = None, more_topics:
 
 
 def known_periods(facts: dict) -> dict:
-    """id -> {label, start, end} for every dated period in the facts."""
+    """id -> {label, start, end} for every dated period in the facts (of both people for a Kundali Milan)."""
+    if "match" in facts:
+        return {**known_periods(facts["boy"]), **known_periods(facts["girl"])}
     out = {}
     for r in facts["dasha"]["antardashas"]:
         out[r["id"]] = {"label": f"{r['mahadasha']} / {r['antardasha']}", "start": r["start"], "end": r["end"]}
