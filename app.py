@@ -499,6 +499,22 @@ def admin_download_report(order_id):
     )
     
 # ------------------- KUNDALI API ------------------- #
+@app.route("/api/consultation/quick-slots", methods=["GET"])
+def consultation_quick_slots():
+    """Free exact slots (IST) of the Rs499 quick call for ?date=YYYY-MM-DD."""
+    from datetime import date as _date
+    from modules.consultation.booking import quick_slots_for, QUICK_MAX_DAYS_AHEAD, now_ist
+    raw = request.args.get("date", "")
+    try:
+        day = _date.fromisoformat(raw)
+    except ValueError:
+        return jsonify({"error": "date must be YYYY-MM-DD"}), 400
+    resp = jsonify({"date": day.isoformat(), "today": now_ist().date().isoformat(),
+                    "max_days_ahead": QUICK_MAX_DAYS_AHEAD, "slots": quick_slots_for(day)})
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
+
+
 @app.route("/api/full-kundali", methods=["POST", "OPTIONS"])
 def full_kundali():
     # ✅ Handle CORS preflight (OPTIONS request)
