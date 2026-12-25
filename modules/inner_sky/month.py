@@ -6,7 +6,6 @@ that house in the middle of the month.
 """
 from __future__ import annotations
 
-import calendar
 from datetime import date, timedelta
 from typing import List, Optional
 
@@ -134,9 +133,9 @@ def _moon(d: date) -> tuple:
 
 
 def month_view(kundali: dict, born: date, today: date, sky: Optional[Sky] = None, moon_fn=_moon) -> dict:
-    """The calendar month of `today`. `good_days` are the days left in it when Tara and Chandra bal are both good."""
+    """The calendar month of `today`. `good_days` are the days in the next 30 when Tara and Chandra bal are both good."""
     f = Facts(kundali, born, today, sky)
-    last = today.replace(day=calendar.monthrange(today.year, today.month)[1])
+    last = today + timedelta(days=29)
     mid = today.replace(day=15)
     lord = f.now["antar"]
     small = next((s for s in sub_periods(lord, f.now["start"], f.now["end"]) if s["start"] <= today < s["end"]), None)

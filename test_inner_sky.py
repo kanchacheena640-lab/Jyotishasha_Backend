@@ -94,7 +94,8 @@ def test_month(charts):
     kundali, born = charts[0]
     r = month_view(kundali, born, TODAY)
     assert set(r["paths"]) == set(PATH_HOUSE) == {c["path"] for c in check.CARDS.values()}
-    assert all(TODAY.isoformat() <= d <= "2026-12-31" for d in r["good_days"])
+    assert all(TODAY.isoformat() <= d <= "2027-01-22" for d in r["good_days"])
+    assert any(d > "2026-12-31" for d in r["good_days"])
     for levels in TEXTS.values():
         for variants in levels.values():
             assert len(variants) == 2
