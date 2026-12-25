@@ -135,12 +135,13 @@ def _build_message(to_email, subject, body):
     return msg
 
 
-def _smtp_send(msg):
+def _smtp_send(msg, settings=None):
     """Send -- any exception from connect/starttls/login/send propagates
     to the caller unchanged. After the message is accepted, a failure to
     close the session politely is ignored so it cannot mark a delivered
-    email FAILED (which would invite a duplicate resend). Returns settings."""
-    settings = smtp_settings()
+    email FAILED (which would invite a duplicate resend). Returns settings.
+    `settings` (host/port/user/password) replaces the configured account."""
+    settings = settings or smtp_settings()
     server = smtplib.SMTP(settings["host"], settings["port"], timeout=SMTP_TIMEOUT_SECONDS)
     try:
         server.starttls(context=_tls_context())

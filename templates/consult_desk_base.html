@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="{{ lang }}">
+<head>
+<meta charset="utf-8">
+<title>{% block title %}{% endblock %}</title>
+<style>
+  @font-face { font-family: 'Mukta'; src: url('file://{{ fonts }}/Mukta-500.ttf'); font-weight: 400; }
+  @font-face { font-family: 'Mukta'; src: url('file://{{ fonts }}/Mukta-800.ttf'); font-weight: 700; }
+  @page {
+    size: A4; margin: 16mm 15mm 15mm;
+    @bottom-left { content: "{{ b.name }}, {{ b.title }} · {{ b.phone }}"; font-family: Mukta; font-size: 9pt; color: #6b6477; white-space: nowrap; }
+    @bottom-right { content: "{{ t.page }} " counter(page); font-family: Mukta; font-size: 9pt; color: #6b6477; }
+  }
+  body { font-family: Mukta, sans-serif; font-size: 11.5pt; color: #221a33; line-height: 1.5; }
+  h1 { font-size: 23pt; line-height: 1.15; margin: 0 0 1mm; color: #5b2a86; }
+  .sub { font-size: 13pt; color: #5d5570; margin-bottom: 3mm; }
+  .brand { border-bottom: 1.5px solid #5b2a86; padding-bottom: 2.5mm; margin-bottom: 5mm; font-size: 10pt; line-height: 1.4; }
+  .brand td { padding: 0; vertical-align: bottom; } .brand .r { text-align: right; color: #5d5570; }
+  .brand b { display: block; font-size: 16pt; color: #3f1d60; line-height: 1.2; }
+  .contact { margin-top: 8mm; border-top: 1px solid #ddd3ea; padding-top: 3mm; font-size: 10.5pt; page-break-inside: avoid; }
+  .contact p { margin: 0; }
+  h2 { font-size: 15pt; color: #5b2a86; margin: 7mm 0 2.5mm; page-break-after: avoid; }
+  p { margin: 0 0 2mm; }
+  table { width: 100%; border-collapse: collapse; }
+  .who td { padding: .5mm 3mm .5mm 0; vertical-align: top; }
+  .who .k { color: #5d5570; width: 30mm; }
+  .charts { display: flex; flex-wrap: wrap; justify-content: space-between; }
+  .pair .charts { justify-content: flex-start; gap: 0 9mm; }
+  .chart { width: 56mm; margin-bottom: 3mm; text-align: center; page-break-inside: avoid; }
+  .chart b { display: block; font-size: 10.5pt; }
+  .box { position: relative; width: 54mm; height: 54mm; margin: 0 auto; }
+  .cell { position: absolute; width: 18mm; margin-left: -9mm; transform: translateY(-50%); font-size: 9pt; font-weight: 700; line-height: 1.1; }
+  .cell i { font-size: 7pt; font-weight: 400; font-style: normal; color: #6b6477; }
+  .qa { border-top: 1px solid #ddd3ea; padding-top: 3mm; margin-bottom: 4mm; page-break-inside: avoid; }
+  .q { font-weight: 700; page-break-after: avoid; }
+  .why { background: #f6f1fb; border-radius: 6px; padding: 2mm 3.5mm; font-size: 10.5pt; }
+  .why p:last-child { margin-bottom: 0; }
+  .pb { page-break-before: always; }
+  .blocks { display: flex; flex-wrap: wrap; justify-content: space-between; }
+  .block { width: 57mm; margin-bottom: 3.5mm; page-break-inside: avoid; font-size: 9pt; line-height: 1.35; }
+  .block .head { background: #f1eaf8; color: #3f1d60; padding: 1mm 2mm; font-weight: 700; }
+  .block .head span { display: block; font-weight: 400; font-size: 8.5pt; }
+  .block td { padding: .5mm 1mm .5mm 2mm; border-bottom: 1px solid #eee8f4; white-space: nowrap; }
+  .on, .on td { background: #fff1c2; font-weight: 700; }
+  .couple { display: flex; justify-content: space-between; } .couple > div { width: 87mm; }
+  .couple .person { font-weight: 700; color: #5b2a86; font-size: 12.5pt; }
+  .couple .who .k { width: 25mm; }
+  .guna th { text-align: left; background: #f1eaf8; color: #3f1d60; padding: 1.2mm 2.5mm; }
+  .guna td { padding: 1mm 2.5mm; border-bottom: 1px solid #eee8f4; }
+  .guna .n { text-align: right; white-space: nowrap; } .guna .total td { font-weight: 700; font-size: 13pt; border-bottom: 0; }
+  .guna .dosha .res { color: #a3261b; font-weight: 700; } .guna .cancelled .res { color: #17613a; font-weight: 700; }
+  .note { font-size: 10pt; color: #5d5570; }
+  h3 { font-size: 12pt; margin: 3mm 0 .5mm; page-break-after: avoid; }
+  .key { font-size: 9.5pt; margin-bottom: 3mm; } .key span { padding: .3mm 2mm; }
+</style>
+</head>
+<body>
+<table class="brand"><tr><td><b>{{ b.name }}</b>{{ b.title }}</td><td class="r">{{ b.office }}<br>{{ b.phone }}</td></tr></table>
+<h1>{{ b.guide }}</h1>
+{% block head %}{% endblock %}
+
+{% if turns %}<h2>{{ t.qa }}</h2>
+{% for q in turns %}
+<div class="qa">
+  <p class="q">{{ loop.index }}. {{ q.question }}</p>
+  <p>{{ q.say_to_client }}</p>
+  <div class="why"><p><b>{{ t.why }}:</b> {{ q.planetary_reason }}</p>
+  {% if q.vedic_rule %}<p><b>{{ t.rule }}:</b> {{ q.vedic_rule }}</p>{% endif %}</div>
+</div>
+{% endfor %}{% endif %}
+
+{% block dasha %}{% endblock %}
+<div class="contact"><p><b>{{ b.name }}, {{ b.title }}</b></p><p>{{ b.office }}, {{ b.address }}</p><p>{{ b.phone }} · {{ b.email }} · {{ b.website | replace("https://", "") }}</p></div>
+</body>
+</html>

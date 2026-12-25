@@ -1,4 +1,4 @@
-"""Owner-only Consult Desk: birth details -> charts and a first AI reading, client's questions -> AI answers, and all of it as a PDF to save or email."""
+"""Owner-only Consult Desk (one client, or a boy and a girl for Kundali Milan): birth details -> charts and a first AI reading, client's questions -> AI answers, and all of it as a PDF to save or email."""
 import re
 from datetime import datetime
 
@@ -6,8 +6,12 @@ from flask import Blueprint, Response, jsonify, request
 
 from modules.consult_desk import mail, service
 from modules.consult_desk.facts import IST, build_facts
-from modules.consult_desk.pdf import build_pdf
-from modules.consult_desk.prompt import LANGUAGES, build_prompt, build_reading_prompt, parse_reading
+from modules.consult_desk.milan import build_milan
+from modules.consult_desk.pdf import build_milan_pdf, build_pdf
+from modules.consult_desk.prompt import (
+    LANGUAGES, MILAN_READING_KEYS, build_milan_reading_prompt, build_prompt, build_reading_prompt, parse_milan_reading,
+    parse_reading,
+)
 from modules.consult_desk.topics import TOPICS, detect_topic
 from modules.reviews import rate_limit
 from routes.routes_app_version import admin_or_bridge_required
@@ -20,6 +24,7 @@ HOURLY_LIMIT = 60
 HOURLY_EMAIL_LIMIT = 30
 MAX_PDF_QUESTIONS = 30
 BIRTH_MESSAGE = "Birth date, time aur place sahi bharo."
+COUPLE_MESSAGE = "Ladke aur ladki dono ki birth date, time aur place sahi bharo."
 LIMIT_MESSAGE = "Ek ghante ki limit puri ho gayi, thodi der baad try karo."
 
 
@@ -36,6 +41,23 @@ def _birth(data: dict) -> dict | None:
         return None
 
 
+def _is_milan(data: dict) -> bool:
+    return "boy" in data or "girl" in data
+
+
+def _couple(data: dict) -> dict | None:
+    """{"boy"|"girl": {birth, name, place, approx}}, or None if either one's birth details are not usable."""
+    people = {}
+    for side in ("boy", "girl"):
+        p = data.get(side)
+        birth = _birth(p) if isinstance(p, dict) else None
+        if birth is None:
+            return None
+        people[side] = {"birth": birth, "name": _clean(p.get("name"), 80), "place": _clean(p.get("place"), 200),
+                        "approx": p.get("time_quality") == "approx"}
+    return people
+
+
 def _clean(value, limit: int) -> str:
     return " ".join(str(value or "").split())[:limit]
 
@@ -50,30 +72,36 @@ def consult_desk_ask():
     question = _clean(data.get("question"), 1000)
     if not question and not reading:
         return _bad("Client ka sawal likho.")
-    birth = _birth(data)
-    if birth is None:
-        return _bad(BIRTH_MESSAGE)
+    couple = _couple(data) if _is_milan(data) else None
+    birth = None if _is_milan(data) else _birth(data)
+    if couple is None and birth is None:
+        return _bad(COUPLE_MESSAGE if _is_milan(data) else BIRTH_MESSAGE)
     language = data.get("language") or "hi"
     topic = data.get("topic") or "auto"
     if language not in LANGUAGES or (topic != "auto" and topic not in TOPICS):
         return _bad("Unknown language or topic.")
     if topic == "auto":
         topic = detect_topic(question)
+        if couple and topic == "general":
+            topic = "marriage"
     gender = data.get("gender") if data.get("gender") in ("male", "female") else ""
-    time_quality = "approx" if data.get("time_quality") == "approx" else "exact"
-    history = [{"question": _clean(h.get("question"), 300), "answer": _clean(h.get("answer"), 1500)}
+    time_quality = {side: "approx" if p["approx"] else "exact" for side, p in couple.items()} if couple \
+        else "approx" if data.get("time_quality") == "approx" else "exact"
+    history = [{"question": _clean(h.get("question"), 300), "answer": _clean(h.get("answer"), 3000)}
                for h in (data.get("history") or []) if isinstance(h, dict)][-MAX_HISTORY:] \
         if isinstance(data.get("history"), list) else []
 
     try:
-        facts = build_facts(birth, topic)
+        facts = build_milan(couple["boy"]["birth"], couple["girl"]["birth"], topic) if couple else build_facts(birth, topic)
     except BirthTimezoneError as exc:
         return _bad(str(exc))
     if reading:
         if not rate_limit.allow("consult-desk", "admin", HOURLY_LIMIT, 3600):
             return _bad(LIMIT_MESSAGE, 429)
-        prompt = build_reading_prompt(facts, language, gender, time_quality)
-        return jsonify({"facts": facts, "prompt": None, "job_id": service.start_job(prompt, facts, parse_reading)}), 200
+        prompt = build_milan_reading_prompt(facts, language, time_quality) if couple \
+            else build_reading_prompt(facts, language, gender, time_quality)
+        parse = parse_milan_reading if couple else parse_reading
+        return jsonify({"facts": facts, "prompt": None, "job_id": service.start_job(prompt, facts, parse)}), 200
     args = dict(language=language, gender=gender, time_quality=time_quality,
                 notes=_clean(data.get("notes"), 600), history=history)
     body = {"facts": facts, "prompt": build_prompt(facts, question, as_json=False, **args), "job_id": None}
@@ -86,9 +114,12 @@ def consult_desk_ask():
 
 def _consultation_pdf(data) -> tuple:
     """(PDF bytes, None) or (None, error message), from the texts the page sends back."""
-    birth = _birth(data) if isinstance(data, dict) else None
-    if birth is None:
+    if not isinstance(data, dict):
         return None, BIRTH_MESSAGE
+    couple = _couple(data) if _is_milan(data) else None
+    birth = None if _is_milan(data) else _birth(data)
+    if couple is None and birth is None:
+        return None, COUPLE_MESSAGE if _is_milan(data) else BIRTH_MESSAGE
     language = data.get("language") or "hi"
     if language not in LANGUAGES:
         return None, "Unknown language or topic."
@@ -98,9 +129,13 @@ def _consultation_pdf(data) -> tuple:
               "topic": t.get("topic") if t.get("topic") in TOPICS else "general"}
              for t in (data.get("turns") if isinstance(data.get("turns"), list) else [])[:MAX_PDF_QUESTIONS]
              if isinstance(t, dict)]
+    reading = data.get("reading")
     try:
+        if couple:
+            parts = {k: _clean(reading.get(k), 3000) for k in MILAN_READING_KEYS} if isinstance(reading, dict) else {}
+            return build_milan_pdf(couple, language, parts, turns), None
         return build_pdf(birth, language, _clean(data.get("name"), 80), _clean(data.get("place"), 200),
-                         data.get("time_quality") == "approx", _clean(data.get("reading"), 3000), turns), None
+                         data.get("time_quality") == "approx", _clean(reading, 3000), turns), None
     except BirthTimezoneError as exc:
         return None, str(exc)
 
