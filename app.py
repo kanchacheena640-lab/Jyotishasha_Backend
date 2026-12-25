@@ -63,6 +63,7 @@ from routes.routes_analytics import routes_analytics
 from routes.routes_website_analytics import routes_website_analytics
 from routes.routes_lal_kitab import routes_lal_kitab
 from routes.routes_lal_kitab_tracker import routes_lal_kitab_tracker
+from routes.routes_western import routes_western
 
 
 
@@ -176,6 +177,7 @@ app.register_blueprint(routes_analytics)
 app.register_blueprint(routes_website_analytics)
 app.register_blueprint(routes_lal_kitab)
 app.register_blueprint(routes_lal_kitab_tracker)
+app.register_blueprint(routes_western)
 
 # ------------------- ROOT ------------------- #
 @app.route("/")
