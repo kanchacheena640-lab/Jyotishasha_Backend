@@ -9,11 +9,13 @@ from services.muhurth_engine import (
     next_best_dates_for_month,
     normalize_activity,
 )
-from datetime import datetime, timedelta
+from datetime import datetime, time, timedelta
+from zoneinfo import ZoneInfo
 from services.sun_calc import calculate_sunrise_sunset
 from services.moon_calc import get_moon_rise_set
 from datetime import date
 from services.kharmas_awareness import annotate_muhurat_results, awareness_level
+from services.place_time import place_tz, today_at
 
 routes_panchang = Blueprint("routes_panchang", __name__)
 
@@ -96,8 +98,9 @@ def api_panchang():
             language = "en"
 
         # Optional IANA time zone for cities outside India (e.g. "America/New_York").
-        # Absent/invalid -> unchanged IST behaviour.
-        tz = _valid_tz(data.get("timezone") or data.get("tz"))
+        # Absent -> the zone of the coordinates (India -> unchanged IST behaviour).
+        tz_sent = data.get("timezone") or data.get("tz")
+        tz = _valid_tz(tz_sent) if tz_sent else place_tz(lat, lon)
 
         if not date_str:
             print(">> Returning today & tomorrow")
@@ -179,7 +182,7 @@ def api_muhurth_list():
             "skipped_dates": skipped_dates
         }
         # Same "today" expression as next_best_dates() uses for its window.
-        window_start = datetime.now().date()
+        window_start = today_at(lat, lon)
         response = _with_kharmas_awareness(response, activity, lat, lon, language,
                                            window_start, window_start + timedelta(days=days))
         return jsonify(response)
@@ -312,10 +315,13 @@ def api_sunrise_sunset():
                     "error": "Invalid date format. Use YYYY-MM-DD."
                 }), 400
         else:
-            target_date = date.today()
+            target_date = today_at(lat, lon)
 
         # ✅ Calculation
-        sunrise, sunset = calculate_sunrise_sunset(target_date, lat, lon)
+        tz = place_tz(lat, lon)
+        sunrise, sunset = calculate_sunrise_sunset(target_date, lat, lon, tz=tz)
+        if tz and sunrise and sunset:
+            sunrise, sunset = sunrise.astimezone(ZoneInfo(tz)), sunset.astimezone(ZoneInfo(tz))
 
         if not sunrise or not sunset:
             return jsonify({
@@ -377,10 +383,16 @@ def api_moon_rise_set():
                     "error": "Invalid date format. Use YYYY-MM-DD."
                 }), 400
         else:
-            target_date = date.today()
+            target_date = today_at(lat, lon)
 
         # ✅ Calculation
-        moon_data = get_moon_rise_set(target_date, lat, lon)
+        tz = place_tz(lat, lon)
+        if tz:
+            # The zone's offset on that day (noon: past any clock change).
+            noon = datetime.combine(target_date, time(12), tzinfo=ZoneInfo(tz))
+            moon_data = get_moon_rise_set(target_date, lat, lon, noon.utcoffset().total_seconds() / 3600)
+        else:
+            moon_data = get_moon_rise_set(target_date, lat, lon)
 
         if moon_data is None:
             return jsonify({

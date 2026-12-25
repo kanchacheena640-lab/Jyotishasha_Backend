@@ -381,8 +381,9 @@ check("API meta.ephemeris equals the flags observed for the periods it used", j[
 
 print("\n[18] Observance dates only where the IST-based sunrise model is valid")
 nyc = c.post("/api/events/kharmas", json={"year": 2026, "latitude": 40.71, "longitude": -74.0, "at": "2026-12-20T12:00:00+05:30"}).get_json()
-check("New York: ingress instants returned, observance_date null, meta.observance_supported false",
-      nyc["current"]["start"]["ingress"] == d26["start"]["ingress"] and nyc["current"]["start"]["observance_date"] is None
+check("New York: same ingress instants on its own clock, observance_date null, meta.observance_supported false",
+      datetime.fromisoformat(nyc["current"]["start"]["ingress"]) == datetime.fromisoformat(d26["start"]["ingress"])
+      and nyc["current"]["start"]["ingress"].endswith("-05:00") and nyc["current"]["start"]["observance_date"] is None
       and all(p[b]["observance_date"] is None for p in nyc["periods"] for b in ("start", "end"))
       and nyc["meta"]["observance_supported"] is False, nyc["meta"])
 dl = c.post("/api/events/kharmas", json={"year": 2026, "at": "2026-12-20T12:00:00+05:30"}).get_json()

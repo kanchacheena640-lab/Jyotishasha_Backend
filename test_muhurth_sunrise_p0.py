@@ -179,10 +179,10 @@ real = engine.calculate_panchang
 bad_day = date(2026, 12, 14)
 
 
-def flaky(d, lat, lon, language="en", ref_dt_ist=None):
+def flaky(d, lat, lon, language="en", ref_dt_ist=None, tz=None):
     if d == bad_day:
         raise RuntimeError("simulated single-day failure")
-    return real(d, lat, lon, language)
+    return real(d, lat, lon, language, tz=tz)
 
 
 engine.calculate_panchang = flaky

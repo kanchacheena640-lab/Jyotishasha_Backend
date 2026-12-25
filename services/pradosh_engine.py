@@ -48,9 +48,9 @@ Location
 --------
 Default reference location: New Delhi (DEFAULT_LATITUDE/LONGITUDE, the same
 defaults as the existing /api/events/pradosh, /sankranti and /kharmas).
-Sunrise/sunset come from services.sun_calc (an IST-date model), which is only
-valid inside SUPPORTED_LAT_RANGE / SUPPORTED_LON_RANGE (the same region the
-Kharmas engine uses); other coordinates are rejected, never answered wrongly.
+Outside India the civil days, sunrise and sunset are the place's own
+(services.place_time) and every returned time is on its clock with its UTC
+offset. Latitudes beyond SUPPORTED_LAT_RANGE are rejected.
 Coordinates are rounded to 0.01° (~1 km) for caching.
 
 Caching (time-independent data only)
@@ -74,7 +74,7 @@ from zoneinfo import ZoneInfo
 
 from lahiri_mode import ensure_lahiri_mode
 from services.astro_core import _tithi_number_at, sidereal_longitudes
-from services.kharmas_engine import OBSERVANCE_LAT_RANGE, OBSERVANCE_LON_RANGE
+from services.place_time import place_tz, to_place
 from services.sun_calc import calculate_sunrise_sunset
 
 IST = ZoneInfo("Asia/Kolkata")
@@ -84,8 +84,8 @@ MIN_YEAR = 1900
 MAX_YEAR = 2100
 DEFAULT_LATITUDE = 28.61     # New Delhi; same defaults as /api/events/pradosh, /sankranti, /kharmas
 DEFAULT_LONGITUDE = 77.23
-SUPPORTED_LAT_RANGE = OBSERVANCE_LAT_RANGE      # validity region of the IST-based sunrise model
-SUPPORTED_LON_RANGE = OBSERVANCE_LON_RANGE
+SUPPORTED_LAT_RANGE = (-60.0, 60.0)      # every day of the year has a sunrise and a sunset
+SUPPORTED_LON_RANGE = (-180.0, 180.0)
 SUPPORTED_LANGUAGES = ("en", "hi")
 
 PRADOSH_NIGHT_FRACTION = 5          # Pradosh Kaal = night / 5 (three of fifteen night muhurtas)
@@ -147,7 +147,7 @@ def normalise_location(latitude=None, longitude=None):
             and SUPPORTED_LON_RANGE[0] <= lon <= SUPPORTED_LON_RANGE[1]):
         raise PradoshInputError(
             f"location not supported: latitude must be within {list(SUPPORTED_LAT_RANGE)} and longitude within "
-            f"{list(SUPPORTED_LON_RANGE)} (the sunrise/sunset model is IST-based)")
+            f"{list(SUPPORTED_LON_RANGE)} (some days there have no sunrise or sunset)")
     return lat, lon
 
 
@@ -183,14 +183,15 @@ def _naive_ist(dt):
     return dt.astimezone(IST).replace(tzinfo=None) if dt.tzinfo else dt
 
 
-def _iso(dt):
-    return dt.replace(tzinfo=IST).isoformat(timespec="seconds")
+def _iso(dt, tz=None):
+    """Naive IST instant -> ISO text on the place's clock (tz None = India)."""
+    return to_place(dt, tz).isoformat(timespec="seconds")
 
 
 @lru_cache(maxsize=4096)
 def _sun_times(day, lat, lon):
     """(sunrise, sunset) naive IST for a civil date."""
-    sunrise, sunset = calculate_sunrise_sunset(day, lat, lon)
+    sunrise, sunset = calculate_sunrise_sunset(day, lat, lon, tz=place_tz(lat, lon))
     if sunrise is None or sunset is None:
         raise ValueError(f"no sunrise/sunset for {day} at {lat},{lon}")
     return _naive_ist(sunrise), _naive_ist(sunset)
@@ -293,12 +294,13 @@ def lunar_months_at(t, tithi, new_moons=None):
 # Observance resolution
 # ----------------------------------------------------------------------------
 
-def _window(a, b):
-    return {"start": _iso(a), "end": _iso(b), "duration_minutes": round((b - a).total_seconds() / 60, 1)}
+def _window(a, b, tz=None):
+    return {"start": _iso(a, tz), "end": _iso(b, tz), "duration_minutes": round((b - a).total_seconds() / 60, 1)}
 
 
 def resolve_span(tithi, begin, end, lat, lon, new_moons=None):
     """One Pradosh record for a Trayodashi span (pure function of its inputs)."""
+    tz = place_tz(lat, lon)
     candidates = []
     day = begin.date() - timedelta(days=1)
     while day <= end.date():
@@ -322,10 +324,10 @@ def resolve_span(tithi, begin, end, lat, lon, new_moons=None):
         "status": "resolved" if resolution == "max_overlap" else "unresolved",
         "resolution": resolution,
         "paksha": dict(PAKSHA[tithi]),
-        "tithi": {"number": tithi, "trayodashi_begins": _iso(begin), "trayodashi_ends": _iso(end)},
+        "tithi": {"number": tithi, "trayodashi_begins": _iso(begin, tz), "trayodashi_ends": _iso(end, tz)},
         "lunar_month": lunar_months_at(mid, tithi, new_moons),
         "candidates": [
-            {"date": c[0].isoformat(), "overlap_minutes": round(c[1] / 60, 1), "pradosh_kaal": _window(c[2], c[3])}
+            {"date": c[0].isoformat(), "overlap_minutes": round(c[1] / 60, 1), "pradosh_kaal": _window(c[2], c[3], tz)}
             for c in sorted(candidates, key=lambda c: c[0])
         ],
     }
@@ -338,9 +340,9 @@ def resolve_span(tithi, begin, end, lat, lon, new_moons=None):
             "weekday": {"key": wd["key"], "en": wd["en"], "hi": wd["hi"]},
             "classification": {"key": wd["pradosh_key"], "en": wd["pradosh_en"], "hi": wd["pradosh_hi"]},
             "name": {"en": f"{wd['pradosh_en']} Pradosh Vrat", "hi": f"{wd['pradosh_hi']} प्रदोष व्रत"},
-            "sunset": _iso(sunset),
-            "pradosh_kaal": _window(k0, k1),
-            "puja_muhurat": _window(max(k0, begin), min(k1, end)),
+            "sunset": _iso(sunset, tz),
+            "pradosh_kaal": _window(k0, k1, tz),
+            "puja_muhurat": _window(max(k0, begin), min(k1, end), tz),
             "overlap_minutes": round(overlap / 60, 1),
             "anchor_date": day.isoformat(),
         })

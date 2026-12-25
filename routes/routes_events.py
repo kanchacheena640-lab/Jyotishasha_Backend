@@ -4,6 +4,7 @@ from datetime import datetime, timedelta
 from services.panchang_engine import calculate_panchang
 from services.adhik_maas_engine import detect_adhik_maas
 from services.astro_core import _tithi_number_at
+from services.place_time import localise_ist, place_tz, today_at
 from services.pradosh_engine import (
     DEFAULT_LATITUDE as PRADOSH_DEFAULT_LATITUDE,
     DEFAULT_LONGITUDE as PRADOSH_DEFAULT_LONGITUDE,
@@ -11,7 +12,6 @@ from services.pradosh_engine import (
     convention as pradosh_convention,
     get_pradosh_calendar,
     get_pradosh_today_next,
-    ist_today as pradosh_ist_today,
     normalise_language,
     normalise_location,
     validate_year as pradosh_validate_year,
@@ -79,8 +79,7 @@ def _pradosh_legacy(record, language):
     names and formats), plus additive fields."""
     if record is None:
         return None
-    sunset = datetime.fromisoformat(record["sunset"]).replace(tzinfo=None)
-    sunset_minute = sunset.replace(second=0, microsecond=0)   # legacy sunset_time is HH:MM
+    sunset_minute = datetime.fromisoformat(record["sunset"]).replace(second=0, microsecond=0)   # legacy sunset_time is HH:MM
     paksha = record["paksha"]
     item = {
         # --- legacy fields (same keys, same value formats as before) ---
@@ -91,7 +90,7 @@ def _pradosh_legacy(record, language):
         "date": record["date"],
         "paksha": paksha["en"],
         "sunset_time": sunset_minute.strftime("%H:%M"),
-        "tithi_at_sunset": _tithi_number_at(sunset_minute),
+        "tithi_at_sunset": _tithi_number_at(sunset_minute.astimezone(IST).replace(tzinfo=None)),
     }
     item.update(_pradosh_additive(record, language))
     return item
@@ -131,7 +130,7 @@ def api_pradosh():
 
     Body (JSON object; every field optional, null = omitted):
       latitude, longitude   default New Delhi; must be inside the supported region
-      date                  YYYY-MM-DD, an IST civil date (default: today in IST)
+      date                  YYYY-MM-DD, a civil date of that place (default: its today)
       language | lang       "en" (default) | "hi" -- selects `display_name`; both languages are always returned
       year                  also return the annual `calendar` for this IST year
     `today`/`next` keep their previous shape (resolved observances only); unresolved
@@ -144,7 +143,7 @@ def api_pradosh():
 
         date_raw = data.get("date")
         if date_raw is None:
-            on_date = pradosh_ist_today()
+            on_date = today_at(lat, lon)
         else:
             if not isinstance(date_raw, str):
                 raise PradoshInputError("'date' must be a YYYY-MM-DD string")
@@ -164,7 +163,7 @@ def api_pradosh():
             "today": _pradosh_legacy(view["today"], language),
             "next": _pradosh_legacy(view["next"], language),
             "date": view["date"],
-            "timezone": "Asia/Kolkata",
+            "timezone": place_tz(lat, lon) or "Asia/Kolkata",
             "language": language,
             "location": {**view["location"],
                          "is_default": (lat, lon) == (PRADOSH_DEFAULT_LATITUDE, PRADOSH_DEFAULT_LONGITUDE)},
@@ -472,6 +471,11 @@ def api_kharmas():
             body["year"] = year
             body["periods"] = get_kharmas_periods(year, language=language, latitude=lat, longitude=lon, at=at)
             ephemeris.update(ephemeris_for_year(year))
+
+        # Outside India: the same instants, on the clock of the place asked for.
+        tz = place_tz(lat, lon) if lat is not None and lon is not None else None
+        if tz:
+            body = {**localise_ist(body, tz), "timezone": tz}
 
         body["meta"] = {
             "definition": "Sun (sidereal) in Dhanu or Meena",
