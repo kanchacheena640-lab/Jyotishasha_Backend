@@ -17,6 +17,7 @@ from extensions import db
 from full_kundali_api import calculate_full_kundali
 from modules.entitlement.plan_access_policy import resolve_accessible_segments
 from modules.inner_sky import check, member
+from modules.inner_sky.moon_days import TEXTS as MOON_TEXTS, moon_days
 from modules.inner_sky.month import PATH_HOUSE, TEXTS, month_view
 from modules.models_chat_pack import ChatPack
 from modules.models_premium_subscription import CurrentEntitlement
@@ -44,7 +45,7 @@ def test_every_card_has_a_rule_and_clean_text():
 
 
 def test_no_fear_words():
-    text = json.dumps([check.CARDS, TEXTS], ensure_ascii=False).lower()
+    text = json.dumps([check.CARDS, TEXTS, MOON_TEXTS], ensure_ascii=False).lower()
     for word in ("death", "disease", "illness", "divorce", "pregnan", "jail", "मृत्यु", "बीमारी", "तलाक", "जेल", "गर्भ"):
         assert word not in text
 
@@ -94,12 +95,27 @@ def test_month(charts):
     kundali, born = charts[0]
     r = month_view(kundali, born, TODAY)
     assert set(r["paths"]) == set(PATH_HOUSE) == {c["path"] for c in check.CARDS.values()}
-    assert all(TODAY.isoformat() <= d <= "2026-12-31" for d in r["good_days"])
+    assert all(TODAY.isoformat() <= d <= "2027-01-22" for d in r["good_days"])
+    assert any(d > "2026-12-31" for d in r["good_days"])
     for levels in TEXTS.values():
         for variants in levels.values():
             assert len(variants) == 2
             for en, hi in variants:
                 assert not DEVANAGARI.search(en) and not LATIN.search(hi)
+
+
+def test_moon_days_name_the_day_the_moon_moves_on(charts):
+    kundali, born = charts[0]
+    now = month_view(kundali, born, TODAY)["now"]
+    assert 1 <= (date.fromisoformat(now["changes"]) - TODAY).days <= 3
+    assert set(MOON_TEXTS) == set(range(1, 13))
+    for variants in MOON_TEXTS.values():
+        assert len(variants) == 2
+        for en, hi in variants:
+            assert not DEVANAGARI.search(en) and not LATIN.search(hi)
+    # Moon in Aries for two more days, birth Moon in Pisces: the second house.
+    r = moon_days(11, TODAY, lambda d: (0 if d < date(2026, 12, 26) else 1, 0))
+    assert r["changes"] == "2026-12-26" and r["text"]["en"] in [en for en, _ in MOON_TEXTS[2]]
 
 
 def test_products_open_every_section():

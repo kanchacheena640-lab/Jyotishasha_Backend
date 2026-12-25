@@ -6,12 +6,12 @@ that house in the middle of the month.
 """
 from __future__ import annotations
 
-import calendar
 from datetime import date, timedelta
 from typing import List, Optional
 
 from modules.dasha_phase.evidence import BENEFICS, dignity, quality, sub_periods
 from modules.inner_sky.check import Facts, Sky, _house, _planet, _why
+from modules.inner_sky.moon_days import moon_days
 from modules.payments.baby_kundali_evidence import (
     CHANDRA_GOOD, TARA_GOOD, chandra_house, nakshatra_index, tara_bal,
 )
@@ -134,9 +134,9 @@ def _moon(d: date) -> tuple:
 
 
 def month_view(kundali: dict, born: date, today: date, sky: Optional[Sky] = None, moon_fn=_moon) -> dict:
-    """The calendar month of `today`. `good_days` are the days left in it when Tara and Chandra bal are both good."""
+    """The calendar month of `today`. `good_days` are the days in the next 30 when Tara and Chandra bal are both good."""
     f = Facts(kundali, born, today, sky)
-    last = today.replace(day=calendar.monthrange(today.year, today.month)[1])
+    last = today + timedelta(days=29)
     mid = today.replace(day=15)
     lord = f.now["antar"]
     small = next((s for s in sub_periods(lord, f.now["start"], f.now["end"]) if s["start"] <= today < s["end"]), None)
@@ -162,4 +162,5 @@ def month_view(kundali: dict, born: date, today: date, sky: Optional[Sky] = None
             why = _why("{p}’s small period is running inside {q}’s sub-period.",
                        "{q} की अंतर्दशा के भीतर {p} का छोटा दौर चल रहा है।", p=_planet(small_lord), q=_planet(lord))
         paths[path] = {"level": level, "text": dict(zip(("en", "hi"), text)), "why": dict(zip(("en", "hi"), why))}
-    return {"month": today.strftime("%Y-%m"), "paths": paths, "good_days": _good_days(f, today, last, moon_fn)}
+    return {"month": today.strftime("%Y-%m"), "paths": paths, "good_days": _good_days(f, today, last, moon_fn),
+            "now": moon_days(f.chart.planets["Moon"]["sign"], today, moon_fn)}
