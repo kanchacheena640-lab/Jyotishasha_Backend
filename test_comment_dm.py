@@ -1,6 +1,6 @@
-"""Comment-to-DM: matching, links, webhook, sending, token renewal, admin list.
+"""Comment-to-DM: matching, links, webhook, sending, admin list.
 
-Uses the local jyotishasha_local database only; Meta is always mocked. The three
+Uses the local jyotishasha_local database only; Meta is always mocked. The
 comment_dm tables are emptied before each test.
 """
 import hashlib
@@ -18,9 +18,9 @@ if urlparse(DB_URL).hostname not in ("127.0.0.1", "localhost") or urlparse(DB_UR
     raise SystemExit("REFUSING TO RUN: test_comment_dm.py needs the local jyotishasha_local database.")
 os.environ["ADMIN_BRIDGE_SECRET"] = "test-bridge-secret-123456789012345"
 os.environ.update({
-    "COMMENT_DM_ENABLED": "true", "COMMENT_DM_VERIFY_TOKEN": "verify-me",
-    "COMMENT_DM_IG_USER_ID": "IG1", "COMMENT_DM_IG_TOKEN": "ig-token", "COMMENT_DM_IG_APP_SECRET": "ig-secret",
-    "COMMENT_DM_FB_PAGE_ID": "PAGE1", "COMMENT_DM_FB_TOKEN": "fb-token", "COMMENT_DM_FB_APP_SECRET": "fb-secret",
+    "COMMENT_DM_ENABLED": "true", "COMMENT_DM_APP_SECRET": "app-secret", "COMMENT_DM_VERIFY_TOKEN": "verify-me",
+    "COMMENT_DM_IG_USER_ID": "IG1", "COMMENT_DM_IG_TOKEN": "ig-token",
+    "COMMENT_DM_FB_PAGE_ID": "PAGE1", "COMMENT_DM_FB_TOKEN": "fb-token",
 })
 
 from flask import Flask
@@ -28,7 +28,7 @@ from flask import Flask
 from extensions import db, jwt
 from modules.comment_dm import meta_client, service
 from modules.comment_dm.matching import build_message, find_rule, is_allowed_link, tracked_link
-from modules.comment_dm.models import CommentDmEvent, CommentDmRule, CommentDmToken
+from modules.comment_dm.models import CommentDmEvent, CommentDmRule
 from routes.routes_comment_dm import routes_comment_dm
 
 KEY = {"X-Admin-Bridge-Key": os.environ["ADMIN_BRIDGE_SECRET"]}
@@ -88,7 +88,7 @@ class WithDatabase(unittest.TestCase):
     def setUp(self):
         self.ctx = app.app_context()
         self.ctx.push()
-        for model in (CommentDmEvent, CommentDmRule, CommentDmToken):
+        for model in (CommentDmEvent, CommentDmRule):
             model.query.delete()
         db.session.commit()
         self.client = app.test_client()
@@ -101,7 +101,7 @@ class WithDatabase(unittest.TestCase):
     def add(self, keywords="SHAADI", link=PAGE, **extra):
         return self.client.post(ADMIN, json={"keywords": keywords, "link": link, **extra}, headers=KEY)
 
-    def hook(self, payload, secret="ig-secret"):
+    def hook(self, payload, secret="app-secret"):
         raw = json.dumps(payload, ensure_ascii=False).encode()
         signature = "sha256=" + hmac.new(secret.encode(), raw, hashlib.sha256).hexdigest()
         return self.client.post(HOOK, data=raw, headers={"X-Hub-Signature-256": signature},
@@ -128,11 +128,11 @@ class WithDatabase(unittest.TestCase):
         for _ in range(3):
             self.assertEqual(self.hook(ig()).status_code, 200)
         self.assertEqual(len(self.events()), 1)
-        with mock.patch.object(meta_client.requests, "post", return_value=response()) as post:
+        with mock.patch.object(meta_client.requests, "request", return_value=response()) as post:
             self.assertEqual(service.send_waiting(), 1)
             self.assertEqual(service.send_waiting(), 0)
         post.assert_called_once()
-        self.assertEqual(post.call_args.args[0], "https://graph.instagram.com/v25.0/IG1/messages")
+        self.assertEqual(post.call_args.args[1], "https://graph.facebook.com/v25.0/IG1/messages")
         body = post.call_args.kwargs["json"]
         self.assertEqual(body["recipient"], {"comment_id": "c1"})
         self.assertIn(PAGE + "?utm_source=instagram&utm_medium=comment_dm&utm_campaign=shaadi", body["message"]["text"])
@@ -140,13 +140,13 @@ class WithDatabase(unittest.TestCase):
 
     def test_facebook(self):
         self.add()
-        self.hook(fb(), secret="fb-secret")
+        self.hook(fb())
         for skip in (fb("p_c2", verb="edited"), fb("p_c3", item="reaction"), fb("p_c4", author="PAGE1")):
-            self.hook(skip, secret="fb-secret")
+            self.hook(skip)
         self.assertEqual([e.comment_id for e in self.events()], ["p_c1"])
-        with mock.patch.object(meta_client.requests, "post", return_value=response()) as post:
+        with mock.patch.object(meta_client.requests, "request", return_value=response()) as post:
             service.send_waiting()
-        self.assertEqual(post.call_args.args[0], "https://graph.facebook.com/v25.0/PAGE1/messages")
+        self.assertEqual(post.call_args.args[1], "https://graph.facebook.com/v25.0/PAGE1/messages")
 
     def test_ignored_comments(self):
         self.add()
@@ -160,38 +160,32 @@ class WithDatabase(unittest.TestCase):
     def test_temporary_error_retries_and_permanent_does_not(self):
         self.add()
         self.hook(ig("a"))
-        with mock.patch.object(meta_client.requests, "post", return_value=response(500)):
+        with mock.patch.object(meta_client.requests, "request", return_value=response(500)):
             service.send_waiting()
         event = self.events()[0]
         self.assertEqual((event.status, event.attempts), ("pending", 1))
         event.updated_at -= timedelta(minutes=2)
         db.session.commit()
         refused = response(400, {"error": {"code": 10, "message": "no permission"}})
-        with mock.patch.object(meta_client.requests, "post", return_value=refused):
+        with mock.patch.object(meta_client.requests, "request", return_value=refused):
             service.send_waiting()
         event = self.events()[0]
         self.assertEqual(event.status, "failed")
         self.assertIn("no permission", event.error)
 
-    def test_token_is_renewed_encrypted_and_replaced_by_a_new_env_token(self):
-        with mock.patch.object(meta_client.requests, "get", return_value=response(200, {"access_token": "new-one"})) as get:
-            meta_client.refresh_instagram_token()
-            meta_client.refresh_instagram_token()
-        get.assert_called_once()
-        self.assertNotIn("new-one", CommentDmToken.query.one().token_encrypted)
-        self.assertEqual(meta_client._current_token("instagram")[0], "new-one")
-        with mock.patch.dict(os.environ, {"COMMENT_DM_IG_TOKEN": "pasted-again"}):
-            self.assertEqual(meta_client._current_token("instagram")[0], "pasted-again")
-
     def test_connect(self):
         self.assertIn(self.client.post(ADMIN + "/connect").status_code, (401, 403))
-        answers = [response(), response(400, {"error": {"code": 190, "message": "expired"}})]
-        with mock.patch.object(meta_client.requests, "post", side_effect=answers) as post:
+        accounts = {"data": [{"id": "IG1", "username": "jyotishasha"}]}
+        answers = [response(200, accounts), response(), response(400, {"error": {"code": 190, "message": "expired"}})]
+        with mock.patch.object(meta_client.requests, "request", side_effect=answers) as post:
             data = self.client.post(ADMIN + "/connect", headers=KEY).get_json()
+        self.assertEqual(data["instagram_accounts"], "jyotishasha = IG1")
         self.assertEqual(data["instagram"], "ok")
         self.assertIn("expired", data["facebook"])
-        self.assertEqual([c.args[0].rsplit("/", 1)[1] for c in post.call_args_list], ["subscribed_apps"] * 2)
-        self.assertEqual([c.kwargs["json"]["subscribed_fields"] for c in post.call_args_list], ["comments", "feed"])
+        self.assertEqual([c.args[1].rsplit("/", 1)[1] for c in post.call_args_list],
+                         ["assigned_instagram_accounts", "subscribed_apps", "subscribed_apps"])
+        self.assertEqual([c.kwargs["json"]["subscribed_fields"] for c in post.call_args_list[1:]],
+                         ["comments", "feed"])
 
     def test_admin(self):
         self.assertIn(self.client.get(ADMIN).status_code, (401, 403))

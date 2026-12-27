@@ -11,26 +11,29 @@ Webhook URL: `https://jyotishasha-backend.onrender.com/api/meta/comment-webhook`
 |---|---|
 | `COMMENT_DM_ENABLED` | `true` (anything else = off) |
 | `COMMENT_DM_VERIFY_TOKEN` | any long random text; the same text goes in Meta's webhook form |
-| `COMMENT_DM_IG_USER_ID` | Instagram professional account id (17 digits) shown beside the account in the dashboard |
+| `COMMENT_DM_APP_SECRET` | App settings -> Basic -> App secret |
 | `COMMENT_DM_IG_TOKEN` | from "Generate access tokens" |
-| `COMMENT_DM_IG_APP_SECRET` | "Instagram app secret" on the same page |
-| `COMMENT_DM_FB_PAGE_ID`, `COMMENT_DM_FB_TOKEN`, `COMMENT_DM_FB_APP_SECRET` | Facebook only, second phase |
+| `COMMENT_DM_IG_USER_ID` | the id that "Meta se jodo / jaancho" shows once the token is set |
+| `COMMENT_DM_FB_PAGE_ID`, `COMMENT_DM_FB_TOKEN` | Facebook only, second phase |
 
-Never put these values in git or in a chat. Instagram tokens last 60 days; the server renews its own every week.
+Never put these values in git or in a chat. Choose a token that never expires if Meta offers it; an expired token shows
+up as error code 190 in the list on the admin page, and a new one must then be pasted in Render.
 
 ## Instagram
 
+New Meta apps have only "Unified login" (or Facebook login); "Instagram login" is closed for them.
+
 1. developers.facebook.com/apps -> Create app -> use case "Manage messaging & content on Instagram".
-2. Customize -> API setup with Instagram login. Permissions: `instagram_business_basic`,
-   `instagram_business_manage_comments`, `instagram_business_manage_messages`.
-3. Generate access tokens -> add the Instagram account -> copy the token and the app secret into Render.
-4. Configure webhooks -> the URL above and the verify token -> Verify and save -> subscribe to `comments`.
-5. App settings -> Basic: privacy policy `https://www.jyotishasha.com/privacy-policy`. Then publish the app (Live).
-6. `/admin/comment-dm` -> "Meta se jodo / jaancho" -> must say `instagram: jud gaya`.
-7. Comment a keyword from a different, public account. The account's own comments are ignored on purpose.
+2. Customize -> API setup with Unified login -> connect the business portfolio that owns the Instagram account.
+3. Permissions: `instagram_basic`, `instagram_manage_comments`, `instagram_manage_messages`.
+4. Generate access tokens -> add the Instagram account -> put the token and the app secret in Render.
+5. Configure webhooks -> the URL above and the verify token -> Verify and save -> subscribe to `comments`.
+6. App settings -> Basic: privacy policy `https://www.jyotishasha.com/privacy-policy`. Then publish the app (Live).
+7. `/admin/comment-dm` -> "Meta se jodo / jaancho" -> must say `instagram: jud gaya`.
+8. Comment a keyword from a different, public account. The account's own comments are ignored on purpose.
 
 App review: Meta's Instagram overview says Standard Access is enough for an app that serves only accounts you own.
-Its webhook rules ask for Advanced Access for `comments`; self-hosted tools report that it works without. Step 7 settles
+Its webhook rules ask for Advanced Access for `comments`; self-hosted tools report that it works without. Step 8 settles
 it for our account. If real comments never reach the list, request Advanced Access (App Review + Business Verification).
 
 ## Facebook Page
