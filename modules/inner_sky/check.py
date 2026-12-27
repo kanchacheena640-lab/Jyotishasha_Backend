@@ -46,9 +46,10 @@ def month(d: date) -> tuple:
 
 
 class Sky:
-    """Slow planets on any day, sidereal (Lahiri)."""
+    """Planets on any day at noon in India, sidereal (Lahiri)."""
 
-    _IDS = {"Saturn": swe.SATURN, "Jupiter": swe.JUPITER, "Rahu": swe.MEAN_NODE}
+    _IDS = {"Saturn": swe.SATURN, "Jupiter": swe.JUPITER, "Rahu": swe.MEAN_NODE, "Mars": swe.MARS, "Venus": swe.VENUS,
+            "Sun": swe.SUN, "Moon": swe.MOON, "Mercury": swe.MERCURY}
 
     def __init__(self):
         self._seen: Dict[tuple, float] = {}

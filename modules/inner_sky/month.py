@@ -115,6 +115,10 @@ def _touch(f: Facts, planet: str, house: int) -> int:
     return -1
 
 
+def level_of(score: int) -> int:
+    return 2 if score >= 2 else 1 if score >= 0 else 0
+
+
 def _good_days(f: Facts, start: date, end: date, moon_fn) -> List[str]:
     moon = f.chart.planets["Moon"]
     out, d = [], start
@@ -147,8 +151,7 @@ def month_view(kundali: dict, born: date, today: date, sky: Optional[Sky] = None
         score = ease + _touch(f, lord, house) + _touch(f, small_lord, house)
         jupiter = f.is_acting("Jupiter", house, mid, f.lagna)
         saturn = f.is_acting("Saturn", house, mid, f.lagna)
-        score += jupiter - saturn
-        level = 2 if score >= 2 else 1 if score >= 0 else 0
+        level = level_of(score + jupiter - saturn)
         text = TEXTS[path][level][(today.year * 12 + today.month) % 2]
         if jupiter or saturn:
             why = _why("{t} is acting on your {h} house this month, and {p}’s small period is running.",
