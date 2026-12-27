@@ -55,6 +55,7 @@ from routes.routes_admin_users import routes_admin_users
 from routes.routes_reviews import routes_reviews
 from routes.routes_consult_desk import routes_consult_desk
 from routes.routes_inner_sky import routes_inner_sky
+from routes.routes_comment_dm import routes_comment_dm
 from routes.routes_admin_audiences import routes_admin_audiences
 from routes.routes_admin_notifications import routes_admin_notifications
 from routes.routes_activity_events import routes_activity_events
@@ -168,6 +169,7 @@ app.register_blueprint(routes_admin_users)
 app.register_blueprint(routes_reviews)
 app.register_blueprint(routes_consult_desk)
 app.register_blueprint(routes_inner_sky)
+app.register_blueprint(routes_comment_dm)
 app.register_blueprint(routes_admin_audiences)
 app.register_blueprint(routes_admin_notifications)
 app.register_blueprint(routes_activity_events)
