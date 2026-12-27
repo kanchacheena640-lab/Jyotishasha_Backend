@@ -93,7 +93,7 @@ def _save(rule: CommentDmRule, code: int):
 @admin_or_bridge_required
 def comment_dm_list():
     if meta_client.enabled():
-        # Opening the list also sends anything left waiting and keeps the Instagram token renewed.
+        # Opening the list also sends anything left waiting.
         service.process_in_background(current_app._get_current_object())
     sent = dict(db.session.query(CommentDmEvent.rule_id, func.count()).filter(CommentDmEvent.status == SENT)
                 .group_by(CommentDmEvent.rule_id).all())
@@ -121,6 +121,12 @@ def comment_dm_add():
 @admin_or_bridge_required
 def comment_dm_connect():
     result = {}
+    try:
+        accounts = meta_client.instagram_accounts()
+        if accounts:
+            result["instagram_accounts"] = ", ".join(f"{a.get('username')} = {a.get('id')}" for a in accounts)
+    except meta_client.MetaError as exc:
+        result["instagram_accounts"] = str(exc)
     for platform in ("instagram", "facebook"):
         if meta_client.configured(platform):
             try:

@@ -119,7 +119,6 @@ def process_in_background(app, delay: float = 0) -> None:
             try:
                 send_waiting()
                 again = _retries_left()
-                meta_client.refresh_instagram_token()
             except Exception:
                 db.session.rollback()
                 _logger.exception("[comment-dm] background send failed")

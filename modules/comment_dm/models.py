@@ -38,15 +38,3 @@ class CommentDmEvent(db.Model):
     error = db.Column(db.String(300), nullable=True)
     created_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
     updated_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
-
-
-class CommentDmToken(db.Model):
-    """The refreshed Instagram token, encrypted. Instagram tokens die after 60 days unless renewed."""
-    __tablename__ = "comment_dm_tokens"
-
-    id = db.Column(db.Integer, primary_key=True)
-    platform = db.Column(db.String(10), nullable=False, unique=True)
-    token_encrypted = db.Column(db.Text, nullable=False)
-    # Hash of the env token this one came from: a new token pasted in Render takes over at once.
-    source_hash = db.Column(db.String(64), nullable=False)
-    refreshed_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
