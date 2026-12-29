@@ -1,7 +1,7 @@
 """Seed the Rs499 quick-call consultation product (consultation_v1)
 
 Revision ID: d4f2a8c6e1b3
-Revises: a1d5e9c3b7f2
+Revises: d8a4c6e2f1b7
 Create Date: 2026-12-18
 
 15-20 minute call with "Best Astrologers from Jyotishasha", exact IST slot
@@ -13,7 +13,7 @@ from alembic import op
 import sqlalchemy as sa
 
 revision = "d4f2a8c6e1b3"
-down_revision = "a1d5e9c3b7f2"
+down_revision = "d8a4c6e2f1b7"
 branch_labels = None
 depends_on = None
 

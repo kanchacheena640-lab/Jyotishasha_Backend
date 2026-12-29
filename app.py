@@ -57,6 +57,7 @@ from routes.routes_consult_desk import routes_consult_desk
 from routes.routes_astro_session import handle_captured, routes_astro_session
 from routes.routes_inner_sky import routes_inner_sky
 from routes.routes_comment_dm import routes_comment_dm
+from routes.routes_customer_emails import routes_customer_emails
 from routes.routes_admin_audiences import routes_admin_audiences
 from routes.routes_admin_notifications import routes_admin_notifications
 from routes.routes_activity_events import routes_activity_events
@@ -172,6 +173,7 @@ app.register_blueprint(routes_consult_desk)
 app.register_blueprint(routes_astro_session)
 app.register_blueprint(routes_inner_sky)
 app.register_blueprint(routes_comment_dm)
+app.register_blueprint(routes_customer_emails)
 app.register_blueprint(routes_admin_audiences)
 app.register_blueprint(routes_admin_notifications)
 app.register_blueprint(routes_activity_events)
@@ -180,6 +182,14 @@ app.register_blueprint(routes_analytics)
 app.register_blueprint(routes_website_analytics)
 app.register_blueprint(routes_lal_kitab)
 app.register_blueprint(routes_lal_kitab_tracker)
+
+
+@app.before_request
+def _start_checkout_reminders():
+    # Does nothing unless CHECKOUT_REMINDER_ENABLED=true; see modules/customer_emails/service.py.
+    from modules.customer_emails.service import start_reminder_loop
+    start_reminder_loop(app)
+
 
 # ------------------- ROOT ------------------- #
 @app.route("/")
