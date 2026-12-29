@@ -38,7 +38,13 @@ def send_summary(to_email: str, name: str, language: str, date_dmy: str, pdf: by
     b = brand(language)
     greeting = f"{hello} {name}{honorific}," if name else f"{hello},"
     sign = "\n".join([thanks, b["name"], f"{b['title']}, {b['office']}", b["phone"], b["website"]])
-    msg = _build_message(to_email, subject, "\n\n".join([greeting, text.format(date=date_dmy), sign]))
+    send_as_ravi(to_email, subject, "\n\n".join([greeting, text.format(date=date_dmy), sign]),
+                 pdf, f"Personal-Astro-Guide-{date_dmy}.pdf")
+
+
+def send_as_ravi(to_email: str, subject: str, body: str, pdf: bytes | None = None, filename: str = "") -> None:
+    """One email in Ravi's name, answered to his address. Raises on any failure."""
+    msg = _build_message(to_email, subject, body)
     account = _own_account()
     sender = EMAIL if account else (os.getenv("SENDER_EMAIL") or "").strip()
     for header in ("From", "Reply-To", "Message-ID"):
@@ -47,5 +53,6 @@ def send_summary(to_email: str, name: str, language: str, date_dmy: str, pdf: by
         msg["From"] = formataddr((SENDER_NAME, sender))
     msg["Reply-To"] = formataddr((SENDER_NAME, EMAIL))
     msg["Message-ID"] = make_msgid(domain=sender.rpartition("@")[2] or None)
-    msg.add_attachment(pdf, maintype="application", subtype="pdf", filename=f"Personal-Astro-Guide-{date_dmy}.pdf")
+    if pdf is not None:
+        msg.add_attachment(pdf, maintype="application", subtype="pdf", filename=filename)
     _smtp_send(msg, account)
