@@ -3,6 +3,7 @@ no network connection is opened and no email is sent."""
 import contextlib
 import io
 import os
+import re
 import ssl
 import tempfile
 import unittest
@@ -144,11 +145,30 @@ class BodyAndAttachmentTests(_Base):
         self.assertNotIn("Ravi", name)
 
     def test_html_escapes_text_and_links_only_existing_urls(self):
-        html = email_utils._html_body("Hello <b>Ravi</b> & co,\n\nReview:\nhttps://www.jyotishasha.com/review#t=abc.def")
+        html = email_utils._html_body("Hello <b>Ravi</b> & co,\n\nSee:\nhttps://www.jyotishasha.com/reports?a=1&b=2")
         self.assertIn("Hello &lt;b&gt;Ravi&lt;/b&gt; &amp; co,", html)
-        self.assertIn('<a href="https://www.jyotishasha.com/review#t=abc.def">https://www.jyotishasha.com/review#t=abc.def</a>', html)
+        self.assertIn('<a href="https://www.jyotishasha.com/reports?a=1&amp;b=2">https://www.jyotishasha.com/reports?a=1&amp;b=2</a>', html)
         self.assertEqual(html.count("<a "), 1)
         self.assertNotIn("<img", html)
+
+    def test_review_link_becomes_stars_and_button(self):
+        for lang, path, button in (("en", "", "Write a review"), ("hi", "/hi", "अपनी राय लिखें")):
+            with self.subTest(lang=lang), patch.dict(os.environ, {"REVIEW_LINK_SECRET": "x" * 40}):
+                _, body = delivery_message(order(name="<b>Ravi</b>", language=lang))
+                url = re.search(r"https://\S+/review#t=\S+", body).group(0)
+                self.assertTrue(url.startswith(f"https://www.jyotishasha.com{path}/review#t="))
+                html = email_utils._html_body(body)
+                self.assertIn(f">{button}</a>", html)
+                for n in range(1, 6):
+                    self.assertIn(f'href="{url}&amp;r={n}"', html)
+                self.assertNotIn(url, re.sub(r"<[^>]*>", "", html))  # never shown as raw text
+                self.assertIn("&lt;b&gt;Ravi&lt;/b&gt;", html)
+                self.assertIn("Team Jyotishasha", html)
+
+    def test_other_emails_stay_unbranded(self):
+        html = email_utils._html_body("Hello,\n\nYour consultation is booked.")
+        self.assertNotIn("Jyotishasha", html)
+        self.assertNotIn("review", html)
 
     def test_non_ascii_text_never_goes_out_as_raw_8bit(self):
         # Short Devanagari lines are what the stdlib would otherwise send as 8bit.
