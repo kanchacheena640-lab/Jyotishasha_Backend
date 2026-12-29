@@ -32,7 +32,19 @@ ASTROLOGERS: Dict[str, Dict[str, str]] = {
     "consultation_shiksha_sharma": {"key": "shiksha-sharma", "name": "Shiksha Sharma"},
     "consultation_abhinav_dubey": {"key": "abhinav-dubey", "name": "Acharya Abhinav Dubey"},
     "consultation_mohini_bhardwaj": {"key": "mohini-bhardwaj", "name": "Mohini Bhardwaj"},
+    # Rs499 / $12 quick call (owner decision 2026-12-18): 15-20 minutes with one of
+    # the team's astrologers, exact slot booked and prepaid; no first-time limit.
+    "consultation_quick_call": {"key": "jyotishasha-astrologers", "name": "Best Astrologers from Jyotishasha"},
 }
+
+QUICK_CALL_SLUG = "consultation_quick_call"
+QUICK_SLOT_MINUTES = 20          # one call = 15-20 minutes
+QUICK_DAY_START = (10, 0)        # first slot 10:00 AM IST
+QUICK_DAY_END = (20, 0)          # last slot ends 8:00 PM IST
+QUICK_LEAD_MINUTES = 120         # same-day slots need 2 hours' notice
+QUICK_MAX_DAYS_AHEAD = 30
+QUICK_SLOT_CAPACITY = 1          # bookings per slot (raise when more astrologers take calls)
+PENDING_HOLD_MINUTES = 15        # an unpaid checkout holds its slot this long
 
 # IST time windows the customer can prefer; the admin confirms the exact time.
 SLOTS = {
@@ -47,6 +59,85 @@ class ConsultationError(Exception):
     pass
 
 
+def now_ist() -> datetime:
+    return datetime.utcnow() + timedelta(hours=5, minutes=30)
+
+
+def quick_slot_keys() -> list[str]:
+    """Exact IST start times "HH:MM" of the quick-call grid."""
+    keys, t = [], QUICK_DAY_START[0] * 60 + QUICK_DAY_START[1]
+    end = QUICK_DAY_END[0] * 60 + QUICK_DAY_END[1]
+    while t + QUICK_SLOT_MINUTES <= end:
+        keys.append(f"{t // 60:02d}:{t % 60:02d}")
+        t += QUICK_SLOT_MINUTES
+    return keys
+
+
+def _clock(minutes: int) -> str:
+    h, m = divmod(minutes, 60)
+    return f"{(h - 1) % 12 + 1}:{m:02d} {'AM' if h < 12 else 'PM'}"
+
+
+def quick_slot_label(key: str) -> str:
+    h, m = (int(x) for x in key.split(":"))
+    start = h * 60 + m
+    return f"{_clock(start)} - {_clock(start + QUICK_SLOT_MINUTES)}"
+
+
+def quick_slot_counts(day: date, ignore_order_id: int | None = None) -> Dict[str, int]:
+    """How many paid (or recently started, still unpaid) quick calls hold each slot of `day`."""
+    hold_after = datetime.utcnow() - timedelta(minutes=PENDING_HOLD_MINUTES)
+    rows = Order.query.filter(
+        Order.product == QUICK_CALL_SLUG,
+        Order.created_at >= datetime.utcnow() - timedelta(days=QUICK_MAX_DAYS_AHEAD + 2),
+    ).all()
+    counts: Dict[str, int] = {}
+    for o in rows:
+        p = o.partner_payload if isinstance(o.partner_payload, dict) else {}
+        if o.id == ignore_order_id or p.get("preferred_date") != day.isoformat():
+            continue
+        paid = (o.payment_status or "").upper() == "PAID"
+        held = (o.payment_status or "").upper() in ("CREATED", "PAYMENT_PENDING") and (o.created_at or datetime.min) >= hold_after
+        if paid or held:
+            counts[p.get("slot")] = counts.get(p.get("slot"), 0) + 1
+    return counts
+
+
+def quick_slots_for(day: date, now: datetime | None = None) -> list[Dict[str, Any]]:
+    """Every slot of `day` with whether it can still be booked."""
+    now = now or now_ist()
+    earliest = now + timedelta(minutes=QUICK_LEAD_MINUTES)
+    in_range = now.date() <= day <= now.date() + timedelta(days=QUICK_MAX_DAYS_AHEAD)
+    counts = quick_slot_counts(day) if in_range else {}
+    out = []
+    for key in quick_slot_keys():
+        h, m = (int(x) for x in key.split(":"))
+        start = datetime(day.year, day.month, day.day, h, m)
+        ok = in_range and start >= earliest and counts.get(key, 0) < QUICK_SLOT_CAPACITY
+        out.append({"key": key, "label": quick_slot_label(key), "available": ok})
+    return out
+
+
+def _validate_quick(payload: Dict[str, Any]) -> tuple[date, str]:
+    now = now_ist()
+    raw = payload.get("preferred_date")
+    try:
+        day = date.fromisoformat(raw) if isinstance(raw, str) and len(raw) == 10 else None
+    except ValueError:
+        day = None
+    if day is None:
+        raise ValueError("preferred_date must be a valid YYYY-MM-DD date.")
+    if day < now.date() or day > now.date() + timedelta(days=QUICK_MAX_DAYS_AHEAD):
+        raise ValueError(f"Please choose a date within the next {QUICK_MAX_DAYS_AHEAD} days.")
+    slot = payload.get("slot")
+    if slot not in quick_slot_keys():
+        raise ValueError("Please choose a time slot.")
+    match = next(s for s in quick_slots_for(day, now) if s["key"] == slot)
+    if not match["available"]:
+        raise ValueError("This time slot is no longer available. Please choose another slot.")
+    return day, slot
+
+
 def ddmmyyyy(iso: str | None) -> str:
     try:
         return date.fromisoformat(iso).strftime("%d-%m-%Y")
@@ -58,6 +149,18 @@ def validate_booking(slug: str, payload: Dict[str, Any], today: date | None = No
     """Return the partner_payload to store, or raise ValueError with a customer-safe message."""
     if slug not in ASTROLOGERS:
         raise ValueError(f"Unknown consultation product: {slug!r}")
+    if slug == QUICK_CALL_SLUG:
+        preferred, slot = _validate_quick(payload)
+        question = payload.get("question")
+        question = question.strip() if isinstance(question, str) else ""
+        if len(question) > QUESTION_MAX:
+            raise ValueError(f"question must be at most {QUESTION_MAX} characters.")
+        astro = ASTROLOGERS[slug]
+        return {
+            "kind": "consultation", "exact_slot": True,
+            "astrologer": astro["key"], "astrologer_name": astro["name"],
+            "preferred_date": preferred.isoformat(), "slot": slot, "question": question,
+        }
     today = today or (datetime.utcnow() + timedelta(hours=5, minutes=30)).date()  # IST
     raw = payload.get("preferred_date")
     try:
@@ -98,8 +201,10 @@ def booking_summary(order: Order) -> Dict[str, Any] | None:
     return {
         "astrologer": p.get("astrologer_name"),
         "preferred_date": ddmmyyyy(p.get("preferred_date")),
-        "slot": SLOTS.get(p.get("slot"), p.get("slot")),
-        "question": p.get("question"),
+        "slot": (quick_slot_label(p["slot"]) if p.get("exact_slot") and p.get("slot") in quick_slot_keys()
+                 else SLOTS.get(p.get("slot"), p.get("slot"))),
+        "question": p.get("question") or "-",
+        "exact": bool(p.get("exact_slot")),
     }
 
 
@@ -122,10 +227,14 @@ def customer_message(order: Order) -> tuple[str, str]:
         body = (
             f"नमस्ते {order.name},\n\n"
             f"{b['astrologer']} के साथ आपकी परामर्श बुकिंग और {sym_hi}{amount} का भुगतान मिल गया है।\n\n"
-            f"पसंदीदा तारीख: {b['preferred_date']}\nपसंदीदा समय: {b['slot']} (IST)\n"
-            f"आपका प्रश्न: {b['question']}\n\n"
-            f"हमारी टीम 24 घंटे के भीतर कॉल या WhatsApp ({WHATSAPP_NUMBER}) पर आपका सही समय कन्फर्म करेगी। "
-            f"कोई बदलाव हो तो इसी नंबर पर WhatsApp करें: {WHATSAPP_LINK}\n\n"
+            + (f"आपका कॉल समय (बुक): {b['preferred_date']}, {b['slot']} (IST)\n"
+               f"इस समय ज्योतिषी आपके नंबर {order.phone} पर कॉल करेंगे (15-20 मिनट)।\n\n"
+               if b["exact"] else
+               f"पसंदीदा तारीख: {b['preferred_date']}\nपसंदीदा समय: {b['slot']} (IST)\n")
+            + f"आपका प्रश्न: {b['question']}\n\n"
+            + (f"समय बदलना हो तो WhatsApp ({WHATSAPP_NUMBER}) करें। " if b["exact"] else
+               f"हमारी टीम 24 घंटे के भीतर कॉल या WhatsApp ({WHATSAPP_NUMBER}) पर आपका सही समय कन्फर्म करेगी। ")
+            + f"कोई बदलाव हो तो इसी नंबर पर WhatsApp करें: {WHATSAPP_LINK}\n\n"
             f"ऑर्डर आईडी: {order.id}\n\nधन्यवाद,\nटीम ज्योतिष आशा"
         )
     else:
@@ -133,10 +242,14 @@ def customer_message(order: Order) -> tuple[str, str]:
         body = (
             f"Hello {order.name},\n\n"
             f"We have received your consultation booking with {b['astrologer']} and your payment of {sym_en}{amount}.\n\n"
-            f"Preferred date: {b['preferred_date']}\nPreferred time: {b['slot']} (IST)\n"
-            f"Your question: {b['question']}\n\n"
-            f"Our team will confirm the exact time by call or WhatsApp ({WHATSAPP_NUMBER}) within 24 hours. "
-            f"To change anything, WhatsApp us at {WHATSAPP_LINK}\n\n"
+            + (f"Your booked call: {b['preferred_date']}, {b['slot']} (IST)\n"
+               f"The astrologer will call you on {order.phone} at this time (15-20 minutes).\n\n"
+               if b["exact"] else
+               f"Preferred date: {b['preferred_date']}\nPreferred time: {b['slot']} (IST)\n")
+            + f"Your question: {b['question']}\n\n"
+            + ("" if b["exact"] else
+               f"Our team will confirm the exact time by call or WhatsApp ({WHATSAPP_NUMBER}) within 24 hours. ")
+            + f"To change anything, WhatsApp us at {WHATSAPP_LINK}\n\n"
             f"Order ID: {order.id}\n\nRegards,\nTeam Jyotishasha"
         )
     return subject, body
@@ -148,9 +261,12 @@ def admin_message(order: Order) -> tuple[str, str]:
     sym = "$" if (getattr(order, "currency", None) or "INR").upper() == "USD" else "Rs "
     subject = f"New consultation #{order.id}: {b['astrologer']} on {b['preferred_date']} {b['slot']}"
     body = (
-        f"New paid consultation ({sym}{amount}). Please confirm the time with the customer.\n\n"
+        (f"New paid QUICK CALL ({sym}{amount}, 15-20 min). The slot below is booked: assign an astrologer to call the customer at this exact time.\n\n"
+         if b["exact"] else
+         f"New paid consultation ({sym}{amount}). Please confirm the time with the customer.\n\n")
+        +
         f"Order: #{order.id}\nAstrologer: {b['astrologer']}\n"
-        f"Preferred: {b['preferred_date']}, {b['slot']} IST\n\n"
+        f"{'Booked slot' if b['exact'] else 'Preferred'}: {b['preferred_date']}, {b['slot']} IST\n\n"
         f"Customer: {order.name}\nPhone: {order.phone}\nEmail: {order.email}\n"
         f"Birth: {_birth_line(order)}\nLanguage: {order.language or 'en'}\n\n"
         f"Question:\n{b['question']}\n"
