@@ -32,6 +32,22 @@ DEFAULT_ATTACHMENT_FILENAME = "Jyotishasha-Report.pdf"
 
 _RELAY_VARS = ("SMTP_HOST", "SMTP_USER", "SMTP_PASSWORD")
 _URL_RE = re.compile(r"https://[^\s<>\"']+")
+# The buyer's personal review link (report_delivery_service.review_invitation).
+_REVIEW_URL_RE = re.compile(r"https://www\.jyotishasha\.com(/hi)?/review#t=[^\s<>\"'&]+")
+_REVIEW_TEXT = {
+    "en": {
+        "brand": "Jyotishasha", "title": "How was your report?",
+        "hint": "Tap a star to rate it. Your review helps other people too.",
+        "button": "Write a review", "star": "{n} out of 5 stars",
+        "footer": "You received this email because you ordered a report on jyotishasha.com.", "help": "Need help?",
+    },
+    "hi": {
+        "brand": "ज्योतिष आशा", "title": "आपको रिपोर्ट कैसी लगी?",
+        "hint": "स्टार पर टैप करके बताइए। आपकी राय से दूसरे लोगों को भी मदद मिलती है।",
+        "button": "अपनी राय लिखें", "star": "5 में से {n} स्टार",
+        "footer": "यह ईमेल आपको इसलिए मिला क्योंकि आपने jyotishasha.com से रिपोर्ट ली है।", "help": "मदद चाहिए?",
+    },
+}
 
 
 def _tls_context():
@@ -92,11 +108,11 @@ def smtp_settings():
     }
 
 
-def _html_body(body):
-    """Simple HTML twin of the plain-text body: escaped paragraphs, line breaks,
-    and bare https URLs as links whose visible text is the URL itself."""
+def _paragraphs_html(blocks, style=""):
+    """Escaped paragraphs, line breaks, and bare https URLs as links whose
+    visible text is the URL itself."""
     paragraphs = []
-    for block in re.split(r"\n\s*\n", body.strip()):
+    for block in blocks:
         parts, last = [], 0
         for match in _URL_RE.finditer(block):
             parts.append(html.escape(block[last:match.start()]))
@@ -104,11 +120,69 @@ def _html_body(body):
             parts.append(f'<a href="{url}">{url}</a>')
             last = match.end()
         parts.append(html.escape(block[last:]))
-        paragraphs.append("<p>" + "".join(parts).replace("\n", "<br>\n") + "</p>")
+        paragraphs.append(f"<p{style}>" + "".join(parts).replace("\n", "<br>\n") + "</p>")
+    return "\n".join(paragraphs)
+
+
+def _report_html(blocks, review_url, lang):
+    """Branded report email: the message, then a review card with five stars
+    and a button in place of the long signed link (which stays readable in the
+    plain-text part). `&r=N` only preselects the stars on the review form.
+    Tables + inline styles, no images: what Gmail and Outlook render reliably."""
+    text = _REVIEW_TEXT[lang]
+    url = html.escape(review_url)
+    stars = "".join(
+        f'<a href="{url}&amp;r={n}" title="{text["star"].format(n=n)}" aria-label="{text["star"].format(n=n)}" '
+        'style="display:inline-block;padding:0 5px;font-size:38px;line-height:46px;color:#f5a623;'
+        'text-decoration:none;">&#9733;</a>\n'
+        for n in range(1, 6)
+    )
+    message = _paragraphs_html(blocks, ' style="margin:0 0 16px;"')
+    return f"""<!DOCTYPE html>
+<html lang="{lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"></head>
+<body style="margin:0;padding:0;background-color:#f4f2f8;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:#f4f2f8;">
+<tr><td align="center" style="padding:24px 12px;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:560px;background-color:#ffffff;border-radius:12px;font-family:Arial,sans-serif;">
+<tr><td align="center" bgcolor="#0f0c29" style="padding:20px 24px;border-radius:12px 12px 0 0;font-size:22px;font-weight:bold;color:#fbbf24;">{text["brand"]}</td></tr>
+<tr><td style="padding:28px 28px 8px;font-size:16px;line-height:1.6;color:#222222;">
+{message}
+</td></tr>
+<tr><td style="padding:4px 28px 28px;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:#faf8ff;border:1px solid #e5def5;border-radius:10px;">
+<tr><td align="center" style="padding:22px 16px 24px;">
+<div style="font-size:19px;font-weight:bold;color:#1f1147;">{text["title"]}</div>
+<div style="padding:6px 0 10px;font-size:14px;line-height:1.5;color:#5b5470;">{text["hint"]}</div>
+<div style="padding-bottom:16px;white-space:nowrap;">
+{stars}</div>
+<table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr><td align="center" bgcolor="#4c1d95" style="border-radius:8px;">
+<a href="{url}" style="display:inline-block;padding:13px 30px;font-size:16px;font-weight:bold;color:#ffffff;text-decoration:none;">{text["button"]}</a>
+</td></tr></table>
+</td></tr></table>
+</td></tr>
+<tr><td align="center" style="padding:16px 28px 22px;border-top:1px solid #eeeaf6;font-size:12px;line-height:1.6;color:#77718a;">
+{text["footer"]}<br>
+{text["help"]} <a href="mailto:support@jyotishasha.com" style="color:#4c1d95;">support@jyotishasha.com</a>
+</td></tr>
+</table>
+</td></tr></table>
+</body></html>
+"""
+
+
+def _html_body(body):
+    """HTML twin of the plain-text body. A report email carrying the buyer's
+    review link gets the branded layout; every other email (consultations,
+    Ravi Om Joshi's own practice, admin notices) stays simple and unbranded."""
+    blocks = re.split(r"\n\s*\n", body.strip())
+    review = _REVIEW_URL_RE.search(body)
+    if review:
+        message = [block for block in blocks if review.group(0) not in block]
+        return _report_html(message, review.group(0), "hi" if review.group(1) else "en")
     return (
         '<!DOCTYPE html>\n<html><head><meta charset="utf-8"></head>\n'
         '<body style="font-family: Arial, sans-serif; font-size: 15px; line-height: 1.5; color: #222222;">\n'
-        + "\n".join(paragraphs)
+        + _paragraphs_html(blocks)
         + "\n</body></html>\n"
     )
 
