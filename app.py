@@ -54,6 +54,7 @@ from routes.routes_app_version import admin_or_bridge_required
 from routes.routes_admin_users import routes_admin_users
 from routes.routes_reviews import routes_reviews
 from routes.routes_consult_desk import routes_consult_desk
+from routes.routes_astro_session import handle_captured, routes_astro_session
 from routes.routes_inner_sky import routes_inner_sky
 from routes.routes_comment_dm import routes_comment_dm
 from routes.routes_admin_audiences import routes_admin_audiences
@@ -168,6 +169,7 @@ app.register_blueprint(routes_app_version)
 app.register_blueprint(routes_admin_users)
 app.register_blueprint(routes_reviews)
 app.register_blueprint(routes_consult_desk)
+app.register_blueprint(routes_astro_session)
 app.register_blueprint(routes_inner_sky)
 app.register_blueprint(routes_comment_dm)
 app.register_blueprint(routes_admin_audiences)
@@ -380,6 +382,12 @@ def webhook():
         if not razorpay_payment_id or not razorpay_order_id:
             print("[Webhook] payment.captured event missing payment/order id -- cannot recover.")
             return jsonify({"error": "Malformed payment.captured event"}), 400
+
+        # A call session paid on Ravi Om Joshi's own site shares this
+        # Razorpay account but is not a report order. A non-2xx here
+        # would make Razorpay retry and in the end switch the webhook off.
+        if Order.query.filter_by(razorpay_order_id=razorpay_order_id).first() is None and handle_captured(payment_entity):
+            return jsonify({"status": "Webhook received (call session)"}), 200
 
         # Section E -- notes is read ONLY for the non-PII campaign
         # attribution snapshot (Task 10A, unchanged) -- NEVER as a
