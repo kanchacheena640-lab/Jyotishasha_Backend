@@ -9,22 +9,25 @@
   GET  /api/ask/answer/<request_id>                  running | done | failed
   POST /api/ask/pack/order                           Razorpay order for 5 questions, Rs 99 (website)
   POST /api/ask/pack/verify    {order_id, payment_id, razorpay_signature}
+  POST /api/ask/track          {visit, step, detail, source, language}  one step of a visit (website, no sign-in)
+  GET  /admin/api/ask-challenge?from=YYYY-MM-DD&to=YYYY-MM-DD           the numbers for the owner's page
 
 The app sends its normal login (Authorization: Bearer). The website's token opens only these routes.
 """
 import logging
 import os
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from functools import wraps
 
 from flask import Blueprint, jsonify, request
 from flask_jwt_extended import get_jwt_identity, verify_jwt_in_request
 
-from modules.ask_question import service, streak, web_login
+from modules.ask_question import funnel, service, streak, web_login
 from modules.consult_desk.mail import valid_email
 from modules.reviews import rate_limit
 from modules.services import chat_pack_service
 from modules.services.asknow_request_service import normalize_request_id
+from routes.routes_app_version import admin_or_bridge_required
 from services.birth_timezone_resolver import BirthTimezoneError, resolve_birth_utc_datetime
 
 routes_ask = Blueprint("routes_ask", __name__)
@@ -204,3 +207,26 @@ def ask_pack_verify(user_id, channel):
     except ValueError:
         return _error("payment_not_verified", 400)
     return jsonify({"success": True, **service.status(user_id)}), 200
+
+
+@routes_ask.route("/api/ask/track", methods=["POST"])
+def ask_track():
+    caller = rate_limit.client_key(request.remote_addr, request.headers.get("X-Forwarded-For"))
+    # Loose, because many phones share one address on mobile networks.
+    if not rate_limit.allow("ask-track", caller, 600, 3600):
+        return _error("busy", 429)
+    return ("", 204) if funnel.record(_body()) else _error("bad_step", 400)
+
+
+@routes_ask.route("/admin/api/ask-challenge", methods=["GET"])
+@admin_or_bridge_required
+def ask_challenge_numbers():
+    today = (datetime.utcnow() + funnel.IST).date()
+    try:
+        last = date.fromisoformat(request.args.get("to") or today.isoformat())
+        first = date.fromisoformat(request.args.get("from") or (last - timedelta(days=6)).isoformat())
+    except ValueError:
+        return _error("bad_dates", 400)
+    if not 0 <= (last - first).days <= 366:
+        return _error("bad_dates", 400)
+    return jsonify({"from": first.isoformat(), "to": last.isoformat(), **funnel.stats(first, last)}), 200

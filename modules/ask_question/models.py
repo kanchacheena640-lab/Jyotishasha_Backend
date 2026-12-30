@@ -21,3 +21,18 @@ class AskStreak(db.Model):
     days = db.Column(db.Integer, nullable=False, default=0)  # 1 to 7
     last_day = db.Column(db.Date, nullable=False)  # the user's own calendar day
     reward_until = db.Column(db.DateTime, nullable=True)  # UTC; an unused earned question, never more than one
+
+
+class AskVisitStep(db.Model):
+    """What one visit to the website's challenge page did (funnel.py). No name, email, account or birth detail."""
+    __tablename__ = "ask_visit_steps"
+
+    id = db.Column(db.Integer, primary_key=True)
+    visit_id = db.Column(db.String(64), nullable=False)  # random, made by the browser, ends with the tab
+    step = db.Column(db.String(16), nullable=False)
+    detail = db.Column(db.String(40), nullable=True)  # which question ("q1" to "q4"), or an error code
+    source = db.Column(db.String(40), nullable=False, default="direct")
+    language = db.Column(db.String(2), nullable=False, default="hi")
+    created_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow, index=True)
+
+    __table_args__ = (db.UniqueConstraint("visit_id", "step", name="uq_ask_visit_step"),)
