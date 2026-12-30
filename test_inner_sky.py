@@ -17,6 +17,9 @@ from extensions import db
 from full_kundali_api import calculate_full_kundali
 from modules.entitlement.plan_access_policy import resolve_accessible_segments
 from modules.inner_sky import check, member
+from modules.inner_sky.chain import chain_view
+from modules.inner_sky.chain_texts import TEXTS as CHAIN_TEXTS
+from modules.inner_sky.moon_days import TEXTS as MOON_TEXTS, moon_days
 from modules.inner_sky.month import PATH_HOUSE, TEXTS, month_view
 from modules.models_chat_pack import ChatPack
 from modules.models_premium_subscription import CurrentEntitlement
@@ -44,7 +47,7 @@ def test_every_card_has_a_rule_and_clean_text():
 
 
 def test_no_fear_words():
-    text = json.dumps([check.CARDS, TEXTS], ensure_ascii=False).lower()
+    text = json.dumps([check.CARDS, TEXTS, MOON_TEXTS, CHAIN_TEXTS], ensure_ascii=False).lower()
     for word in ("death", "disease", "illness", "divorce", "pregnan", "jail", "मृत्यु", "बीमारी", "तलाक", "जेल", "गर्भ"):
         assert word not in text
 
@@ -94,12 +97,62 @@ def test_month(charts):
     kundali, born = charts[0]
     r = month_view(kundali, born, TODAY)
     assert set(r["paths"]) == set(PATH_HOUSE) == {c["path"] for c in check.CARDS.values()}
-    assert all(TODAY.isoformat() <= d <= "2026-12-31" for d in r["good_days"])
+    assert all(TODAY.isoformat() <= d <= "2027-01-22" for d in r["good_days"])
+    assert any(d > "2026-12-31" for d in r["good_days"])
     for levels in TEXTS.values():
         for variants in levels.values():
             assert len(variants) == 2
             for en, hi in variants:
                 assert not DEVANAGARI.search(en) and not LATIN.search(hi)
+
+
+def test_chain_texts_are_complete_and_in_one_language():
+    assert set(CHAIN_TEXTS) == set(PATH_HOUSE)
+    for tones in CHAIN_TEXTS.values():
+        assert set(tones) == {"good", "mid", "slow"}
+        for variants in tones.values():
+            assert len({title for title, _, _ in variants}) == len(variants) == 3
+            for en, hi in (pair for v in variants for pair in v):
+                assert en and hi and not DEVANAGARI.search(en) and not LATIN.search(hi)
+
+
+def test_chain_has_real_dates_and_hides_the_rest_from_non_members(charts):
+    end = TODAY + timedelta(days=90)
+    for kundali, born in charts[:4]:
+        for path in PATH_HOUSE:
+            full = chain_view(kundali, born, TODAY, path, True)
+            free = chain_view(kundali, born, TODAY, path, False)
+            dates = [t["date"] for t in full["turns"]]
+            assert dates == sorted(dates) and all(TODAY.isoformat() < d <= end.isoformat() for d in dates)
+            assert full["good_count"] == len(full["good_days"]) > 0
+            assert free["turns"] == [{"date": t["date"], "title": t["title"]} for t in full["turns"]]
+            assert "good_days" not in free and free["now"] == full["now"] and free["good_count"] == full["good_count"]
+            for t in full["turns"]:
+                assert not DEVANAGARI.search(t["why"]["en"]) and not LATIN.search(t["why"]["hi"])
+                assert "{" not in t["why"]["en"] + t["why"]["hi"]
+
+
+def test_a_shown_turn_stays_the_same_until_it_is_over(charts):
+    kundali, born = charts[0]
+    before = chain_view(kundali, born, TODAY, "money", True)["turns"]
+    for later in (1, 9, 40):  # also over the end of the month and the year
+        day = TODAY + timedelta(days=later)
+        after = chain_view(kundali, born, day, "money", True)["turns"]
+        assert [t for t in before if t["date"] > day.isoformat()] == after[:sum(t["date"] > day.isoformat() for t in before)]
+
+
+def test_moon_days_name_the_day_the_moon_moves_on(charts):
+    kundali, born = charts[0]
+    now = month_view(kundali, born, TODAY)["now"]
+    assert 1 <= (date.fromisoformat(now["changes"]) - TODAY).days <= 3
+    assert set(MOON_TEXTS) == set(range(1, 13))
+    for variants in MOON_TEXTS.values():
+        assert len(variants) == 2
+        for en, hi in variants:
+            assert not DEVANAGARI.search(en) and not LATIN.search(hi)
+    # Moon in Aries for two more days, birth Moon in Pisces: the second house.
+    r = moon_days(11, TODAY, lambda d: (0 if d < date(2026, 12, 26) else 1, 0))
+    assert r["changes"] == "2026-12-26" and r["text"]["en"] in [en for en, _ in MOON_TEXTS[2]]
 
 
 def test_products_open_every_section():
@@ -121,7 +174,7 @@ def client(monkeypatch):
             model.__table__.create(db.engine)
         c = app.test_client()
         head = {"Authorization": f"Bearer {create_access_token(identity='3')}"}
-        yield lambda path, birth, h=head: c.post(path, json={"birth": birth}, headers=h)
+        yield lambda url, birth, h=head, **more: c.post(url, json={"birth": birth, **more}, headers=h)
 
 
 BIRTH = {"dob": "1995-08-21", "tob": "14:35", "lat": 26.85, "lng": 80.95}
@@ -138,6 +191,18 @@ def _entitle(plan, status="ACTIVE"):
     db.session.add(CurrentEntitlement(profile_id=7, plan=plan, status=status,
                                       subscription_expires_at=datetime.utcnow() + timedelta(days=20)))
     db.session.commit()
+
+
+def test_chain_route(client):
+    url = "/api/inner-sky/chain"
+    assert client(url, BIRTH, {}, path="money").status_code == 401
+    assert client(url, BIRTH).status_code == client(url, BIRTH, path="health").status_code == 400
+    assert client(url, {**BIRTH, "dob": "2012-01-01"}, path="money").get_json() == {"error": "under_age"}
+    free = client(url, BIRTH, path="money").get_json()
+    assert free["member"] is False and all(set(t) == {"date", "title"} for t in free["turns"])
+    _entitle("INNER_SKY_MONTHLY")
+    full = client(url, BIRTH, path="money").get_json()
+    assert full["member"] is True and full["good_days"] and all(t["do"]["hi"] for t in full["turns"])
 
 
 def test_member_route_is_for_members(client):

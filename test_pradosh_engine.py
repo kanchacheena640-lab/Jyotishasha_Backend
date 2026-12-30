@@ -315,7 +315,7 @@ check("Lucknow Feb 2025: overlaps 62.7 vs 63.1 min -> near_tie, left undecided (
       == [("2025-02-10", "near_tie", ["2025-02-09", "2025-02-10"])], [(r["anchor_date"], r["resolution"]) for r in luck_unres])
 default = {r["date"] for r in all_records((None, None)) if r["status"] == "resolved"}
 check("default location (New Delhi 28.61, 77.23) gives the same 147 dates", default == delhi, sorted(default ^ delhi))
-for bad in [(40.71, -74.0), (51.5, -0.12), (50.0, 77.0), (28.6, 150.0), ("x", 77), (True, 77), (float("nan"), 77)]:
+for bad in [(70.0, 25.0), (-65.0, 0.0), (28.6, 181.0), ("x", 77), (True, 77), (float("nan"), 77)]:
     try:
         p.get_pradosh_calendar(2026, *bad)
         check(f"unsupported/invalid location rejected {bad}", False)
@@ -414,17 +414,17 @@ j = c.post("/api/events/pradosh", json={"date": "2029-10-30", "latitude": 28.635
 check("unresolved listed before next, without date or Puja Muhurat",
       [u["anchor_date"] for u in j["unresolved_before_next"]] == ["2029-11-04"] and j["unresolved_before_next"][0]["date"] is None
       and j["unresolved_before_next"][0]["puja_muhurat"] is None and j["next"]["date"] == "2029-11-18")
-orig = routes_module.pradosh_ist_today
-routes_module.pradosh_ist_today = lambda: p.ist_today(datetime(2026, 12, 20, 19, 0, tzinfo=timezone.utc))
+orig = routes_module.today_at
+routes_module.today_at = lambda lat, lon: p.ist_today(datetime(2026, 12, 20, 19, 0, tzinfo=timezone.utc))
 try:
     j = c.post("/api/events/pradosh", json={}).get_json()
     check("no date -> IST today (2026-12-20T19:00Z = 21 Dec IST -> today is Soma Pradosh)", j["date"] == "2026-12-21" and j["today"]["date"] == "2026-12-21")
 finally:
-    routes_module.pradosh_ist_today = orig
+    routes_module.today_at = orig
 r = c.post("/api/events/pradosh", data="")
 check("empty body accepted (defaults)", r.status_code == 200)
 for body, label in [('{"date": "21-12-2026"}', "bad date"), ('{"year": 2101}', "year out of range"), ('{"year": "abc"}', "bad year"),
-                    ('{"latitude": 40.71, "longitude": -74}', "unsupported location"), ('{"language": "fr"}', "bad language"),
+                    ('{"latitude": 70, "longitude": 25}', "unsupported location"), ('{"language": "fr"}', "bad language"),
                     ("[1,2]", "non-object JSON"), ("{bad", "malformed JSON"), ('{"date": 20261221}', "non-string date")]:
     r = c.post("/api/events/pradosh", data=body, content_type="application/json")
     check(f"400 for {label}", r.status_code == 400 and "error" in r.get_json(), (r.status_code, r.get_data(as_text=True)[:120]))

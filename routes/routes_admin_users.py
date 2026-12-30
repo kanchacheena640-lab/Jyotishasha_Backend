@@ -18,7 +18,7 @@ AppUser.lagna + ONE current transit snapshot resolved per request (see
 admin_users_service.py's own TransitUnavailableError handling below --
 same 503-on-failure contract as Sade Sati's, never a fabricated null/
 incorrect result). This file still never imports
-get_moon_longitude_lahiri()/calculate_vimshottari_dasha()/swisseph/
+get_moon_longitude_lahiri()/calculate_vimshottari_dasha()/jyotish_sky/
 transit_engine/smart_transit_engine or any other astrology-calculation
 function directly.
 

@@ -1,0 +1,31 @@
+{% extends "consult_desk_base.html" %}
+{% from "consult_desk_macros.html" import rows, chart_grid, maha_blocks with context %}
+{% block title %}{{ b.guide }}{% if name %}: {{ name }}{% endif %}{% endblock %}
+{% block head %}
+<p class="sub">{{ t.title }}</p>
+<table class="who">
+  <tr><td class="k">{{ t.name }}</td><td>{{ name or "-" }}</td><td class="k">{{ t.date }}</td><td>{{ today }}</td></tr>
+  <tr><td class="k">{{ t.dob }}</td><td>{{ dob }}</td><td class="k">{{ t.lagna }}</td><td>{{ sign(lagna) }}</td></tr>
+  <tr><td class="k">{{ t.tob }}</td><td>{{ tob }}{% if approx %} ({{ t.approx }}){% endif %}</td><td class="k">{{ t.rashi }}</td><td>{{ sign(rashi) }}</td></tr>
+  <tr><td class="k">{{ t.pob }}</td><td colspan="3">{{ place }}</td></tr>
+  {% if current %}<tr><td class="k">{{ t.now }}</td><td colspan="3">{{ planet(current.mahadasha) }} / {{ planet(current.antardasha) }}, {{ dmy(current.start) }} – {{ dmy(current.end) }}</td></tr>{% endif %}
+</table>
+
+<h2>{{ t.charts }}</h2>
+{{ chart_grid(charts) }}
+
+{% if reading %}<h2>{{ t.recent }}</h2><p>{{ reading }}</p>{% endif %}
+{% endblock %}
+{% block dasha %}
+<h2 class="pb">{{ t.dasha }}</h2>
+<p class="key"><span class="on">{{ t.running }}</span></p>
+{{ maha_blocks(tree) }}
+
+{% if now_maha %}
+<h2 class="pb">{{ planet(now_maha.planet) }} {{ t.maha }}: {{ t.praty }}</h2>
+<p class="key"><span class="on">{{ t.running }}</span></p>
+<div class="blocks">
+{% for a in now_maha.antardashas %}<div class="block"><div class="head">{{ planet(now_maha.planet) }} / {{ planet(a.planet) }}<span>{{ dmy(a.start) }} – {{ dmy(a.end) }}</span></div>{{ rows(a.pratyantars) }}</div>{% endfor %}
+</div>
+{% endif %}
+{% endblock %}

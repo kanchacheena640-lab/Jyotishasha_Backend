@@ -332,18 +332,11 @@ def main(argv=None):
         hmac_key = (directory / "input-hmac.key").read_bytes()
         # Full source verification and synthetic-only runtime gate happen before connecting.
         calculator = ProductionCalculator()
-        import swisseph as swe
         import importlib.metadata
         import sys
         require(sys.version_info[:3] == (3, 11, 9), "python_runtime_mismatch")
-        require(swe.version == "2.10.03", "native_runtime_mismatch")
-        for package, version in {"pyswisseph": "2.10.3.2", "pytz": "2025.2", "timezonefinder": "6.5.2"}.items():
+        for package, version in {"astronomy-engine": "2.1.19", "pytz": "2025.2", "timezonefinder": "6.5.2"}.items():
             require(importlib.metadata.version(package) == version, "package_runtime_mismatch")
-        calculator.positions.ensure_lahiri_mode()
-        for year in (1900, 1950, 2000, 2050):
-            for body in (swe.SUN, swe.MOON, swe.MARS, swe.JUPITER):
-                _, flags = swe.calc(swe.julday(year, 1, 15, 12.0), body, swe.FLG_SIDEREAL | swe.FLG_SWIEPH)
-                require(bool(flags & swe.FLG_MOSEPH) and bool(flags & swe.FLG_SIDEREAL), "effective_backend_mismatch")
         conn = connect_verified(approved, readonly=False)
         with RecoveryJournal(directory / approved["journal_name"], encryption_key) as journal:
             writer = ManglikWriter(PostgresRepository(conn), journal, calculator, hmac_key)

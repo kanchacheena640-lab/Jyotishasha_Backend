@@ -5,6 +5,7 @@ from functools import lru_cache
 from services.panchang_engine import _tithi_number_at, _tithi_start_end_ist
 from services.sun_calc import calculate_sunrise_sunset
 from services.lunar_month_engine import get_lunar_month
+from services.place_time import place_tz, to_place
 
 # --- Configuration & Mapping ---
 HINDU_MONTHS = [
@@ -63,15 +64,16 @@ DWADASHI_TITHIS = (12, 27)
 
 @lru_cache(maxsize=32)
 def _sun_times(day, lat, lon):
-    sunrise, sunset = calculate_sunrise_sunset(day, lat, lon)
+    sunrise, sunset = calculate_sunrise_sunset(day, lat, lon, tz=place_tz(lat, lon))
     if sunrise is None or sunset is None:
         raise ValueError(f"No solar transit for {day} at {lat}, {lon}")
     # The shared tithi helpers take naive IST datetimes.
     return sunrise.replace(tzinfo=None), sunset.replace(tzinfo=None)
 
 
-def _fmt_dt(dt):
-    return dt.strftime("%Y-%m-%d %H:%M")
+def _fmt_dt(dt, tz=None):
+    """Naive India time -> text on the place's clock (tz None = India)."""
+    return (to_place(dt, tz) if tz else dt).strftime("%Y-%m-%d %H:%M")
 
 
 def _after_transition(boundary):
@@ -124,13 +126,14 @@ def _parana_from_interval(vrat_date, ekadashi_end, lat, lon):
         start, end = earliest, min(dwadashi_end, sunset)
         rule = "available_dwadashi"
 
+    tz = place_tz(lat, lon)
     has_window = start < end and _fmt_dt(start) != _fmt_dt(end)
     return {
         "parana_date": parana_day.isoformat(),
-        "start": _fmt_dt(start) if has_window else None,
-        "end": _fmt_dt(end) if has_window else None,
-        "hari_vasara_end": _fmt_dt(hari_vasara_end),
-        "dwadashi_end": _fmt_dt(dwadashi_end),
+        "start": _fmt_dt(start, tz) if has_window else None,
+        "end": _fmt_dt(end, tz) if has_window else None,
+        "hari_vasara_end": _fmt_dt(hari_vasara_end, tz),
+        "dwadashi_end": _fmt_dt(dwadashi_end, tz),
         "rule": rule if has_window else "unavailable",
     }
 
@@ -206,6 +209,7 @@ def build_ekadashi_json(date_obj, lat, lon, language="en"):
     if not is_adhik and vrat_type == "Unmilini Mahadwadashi":
         name_en = f"{vrat_type.replace('/', ', ')}, {base_name}"
 
+    tz = place_tz(lat, lon)
     result = {
         "type": "ekadashi",
         "name_en": name_en,
@@ -213,8 +217,8 @@ def build_ekadashi_json(date_obj, lat, lon, language="en"):
         "slug": slugify(base_name),
         "vrat_date": date_obj.isoformat(),
         "tithi": {
-            "start": _fmt_dt(start),
-            "end": _fmt_dt(end),
+            "start": _fmt_dt(start, tz),
+            "end": _fmt_dt(end, tz),
             "paksha": "Shukla" if number == 11 else "Krishna",
             "month": month,
             "is_adhik": is_adhik,

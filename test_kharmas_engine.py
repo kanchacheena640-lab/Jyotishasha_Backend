@@ -23,7 +23,6 @@ if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8")
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-import swisseph as swe  # noqa: E402
 from flask import Flask  # noqa: E402
 
 from services import kharmas_engine as k  # noqa: E402
@@ -167,24 +166,13 @@ def in_fresh_thread(name, fn):
     t.join()
 
 
-def unguarded():
-    swe.set_sid_mode(swe.SIDM_FAGAN_BRADLEY)  # what a never-initialised thread effectively has
-    return _find_exact_ingress(datetime(2030, 12, 16).date())
-
-
-def guarded():
-    swe.set_sid_mode(swe.SIDM_FAGAN_BRADLEY)
+def fresh():
     k.clear_caches()
     return [p["start"]["ingress"] for p in k.get_kharmas_periods(2030)]
 
 
-in_fresh_thread("unguarded", unguarded)
-in_fresh_thread("guarded", guarded)
-dhanu_main = [p for p in k.get_kharmas_periods(2030) if p["kind"] == "dhanu"][0]["start"]["ingress"]
-check("control: the raw engine in a thread with the wrong mode gives a different answer",
-      res["unguarded"] is None or res["unguarded"].strftime("%Y-%m-%dT%H:%M") != dhanu_main[:16], res["unguarded"])
-check("kharmas engine in a fresh thread with the wrong mode == main thread (ensure_lahiri_mode works)",
-      res["guarded"] == main_vals, (res["guarded"], main_vals))
+in_fresh_thread("fresh", fresh)
+check("kharmas engine in a fresh thread == main thread", res["fresh"] == main_vals, (res["fresh"], main_vals))
 k.clear_caches()
 outs, errs = [], []
 
@@ -252,15 +240,9 @@ dh = [p for p in polar if p["kind"] == "dhanu"][0]
 check("ingress unchanged at 70N, observance_date None (no sunset)",
       dh["start"]["ingress"] == d26["start"]["ingress"] and dh["start"]["observance_date"] is None)
 
-print("\n[12] Ephemeris fallback is reported")
+print("\n[12] Ephemeris name is reported")
 eph = k.ephemeris_in_use()
-check("ephemeris_in_use() reports a known value", eph in ("moshier_builtin", "swiss_ephemeris_files"), eph)
-jd = swe.julday(2026, 12, 16, 5.0)
-lon_req = swe.calc_ut(jd, swe.SUN, swe.FLG_SIDEREAL | swe.FLG_SWIEPH)[0][0]
-lon_mos = swe.calc_ut(jd, swe.SUN, swe.FLG_SIDEREAL | swe.FLG_MOSEPH)[0][0]
-print(f"  info: ephemeris in use = {eph}; Sun lon requested-SWIEPH {lon_req:.6f} vs Moshier {lon_mos:.6f}")
-if eph == "moshier_builtin":
-    check("without data files the requested ephemeris silently equals Moshier", abs(lon_req - lon_mos) < 1e-9)
+check("ephemeris_in_use() names the site's own source", eph == "astronomy_engine", eph)
 
 print("\n[13] API /api/events/kharmas")
 app = Flask(__name__)
@@ -366,23 +348,16 @@ check("year as digit string accepted", c.post("/api/events/kharmas", json={"year
 check("offsets other than IST accepted and converted",
       c.post("/api/events/kharmas", json={"at": "2026-12-16T04:55:03+00:00"}).get_json()["as_of"] == "2026-12-16T10:25:03+05:30")
 
-print("\n[17] Ephemeris metadata comes from the actual calculation flags")
-from services.sankranti_engine import FLAGS as SFLAGS  # noqa: E402
-k.clear_caches()
-periods, eph_year = k._periods_starting_in(2026)
-_pos, ret = swe.calc_ut(swe.julday(2026, 12, 16, 4.9), swe.SUN, SFLAGS)
-expected = "moshier_builtin" if ret & swe.FLG_MOSEPH else "swiss_ephemeris_files"
-check("engine records the ephemeris from the Sankranti engine's own flags at the ingress instants",
-      eph_year == (expected,), (eph_year, ret))
-check("Sankranti engine requests sidereal + SWIEPH (no ephemeris path set => Moshier fallback)",
-      SFLAGS == swe.FLG_SIDEREAL | swe.FLG_SWIEPH)
+print("\n[17] Ephemeris metadata")
+expected = "astronomy_engine"
 j = c.post("/api/events/kharmas", json={"year": 2026, "at": "2026-12-20T12:00:00+05:30"}).get_json()
-check("API meta.ephemeris equals the flags observed for the periods it used", j["meta"]["ephemeris"] == [expected], j["meta"]["ephemeris"])
+check("API meta.ephemeris names the ephemeris", j["meta"]["ephemeris"] == [expected], j["meta"]["ephemeris"])
 
 print("\n[18] Observance dates only where the IST-based sunrise model is valid")
 nyc = c.post("/api/events/kharmas", json={"year": 2026, "latitude": 40.71, "longitude": -74.0, "at": "2026-12-20T12:00:00+05:30"}).get_json()
-check("New York: ingress instants returned, observance_date null, meta.observance_supported false",
-      nyc["current"]["start"]["ingress"] == d26["start"]["ingress"] and nyc["current"]["start"]["observance_date"] is None
+check("New York: same ingress instants on its own clock, observance_date null, meta.observance_supported false",
+      datetime.fromisoformat(nyc["current"]["start"]["ingress"]) == datetime.fromisoformat(d26["start"]["ingress"])
+      and nyc["current"]["start"]["ingress"].endswith("-05:00") and nyc["current"]["start"]["observance_date"] is None
       and all(p[b]["observance_date"] is None for p in nyc["periods"] for b in ("start", "end"))
       and nyc["meta"]["observance_supported"] is False, nyc["meta"])
 dl = c.post("/api/events/kharmas", json={"year": 2026, "at": "2026-12-20T12:00:00+05:30"}).get_json()

@@ -58,7 +58,7 @@ check("7 Dec -> 21 Dec 2026 Soma Pradosh (missed by the old detector), legacy na
 check("legacy keys present", {"type", "name_en", "name_hi", "slug", "date", "paksha", "sunset_time", "tithi_at_sunset"} <= set(b))
 check("days_ahead still bounds the search", find_next_pradosh(date(2026, 11, 28), *LKO, days_ahead=5) is None)
 check("strictly after start_date (a Pradosh day returns the following one)", find_next_pradosh(date(2026, 12, 21), *LKO)["date"] == "2027-01-05")
-check("unsupported coordinates -> None (no IST-model guess)", find_next_pradosh(date(2026, 11, 28), 40.71, -74.0) is None)
+check("unsupported coordinates (polar) -> None", find_next_pradosh(date(2026, 11, 28), 70.0, 25.0) is None)
 check("datetime input accepted", find_next_pradosh(datetime(2026, 12, 7, 9, 0), *LKO)["date"] == "2026-12-21")
 
 print("\n[2] De-duplication key stability vs rows the OLD detector already stored")

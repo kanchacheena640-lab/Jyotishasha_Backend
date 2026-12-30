@@ -32,7 +32,7 @@
       "vrat_date": "2027-01-18",
       "tithi": {
         "start": "2027-01-18 10:27",
-        "end": "2027-01-19 07:50",
+        "end": "2027-01-19 07:49",
         "paksha": "Shukla",
         "month": "Pausha",
         "is_adhik": false
@@ -243,7 +243,7 @@
       "slug": "apara",
       "vrat_date": "2027-06-01",
       "tithi": {
-        "start": "2027-05-31 10:02",
+        "start": "2027-05-31 10:03",
         "end": "2027-06-01 09:40",
         "paksha": "Krishna",
         "month": "Jyeshtha",
@@ -487,7 +487,7 @@
         "parana_date": "2027-10-26",
         "start": "2027-10-26 12:57",
         "end": "2027-10-26 15:12",
-        "hari_vasara_end": "2027-10-26 08:47",
+        "hari_vasara_end": "2027-10-26 08:48",
         "dwadashi_end": "2027-10-27 01:04",
         "rule": "aparahna"
       },
@@ -499,7 +499,7 @@
             "parana_date": "2027-10-27",
             "start": "2027-10-27 06:12",
             "end": "2027-10-27 08:27",
-            "hari_vasara_end": "2027-10-26 08:47",
+            "hari_vasara_end": "2027-10-26 08:48",
             "dwadashi_end": "2027-10-27 01:04",
             "rule": "after_dwadashi"
           }

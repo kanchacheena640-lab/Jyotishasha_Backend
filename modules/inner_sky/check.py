@@ -15,9 +15,7 @@ import os
 from datetime import date, timedelta
 from typing import Callable, Dict, List, Optional
 
-import swisseph as swe
-
-from lahiri_mode import ensure_lahiri_mode
+import jyotish_sky
 from modules.dasha_phase.evidence import ASPECTS, Chart, periods
 from modules.payments.baby_kundali_evidence import PLANETS_HI, SIGNS, SIGNS_HI
 
@@ -46,9 +44,7 @@ def month(d: date) -> tuple:
 
 
 class Sky:
-    """Slow planets on any day, sidereal (Lahiri)."""
-
-    _IDS = {"Saturn": swe.SATURN, "Jupiter": swe.JUPITER, "Rahu": swe.MEAN_NODE}
+    """Planets on any day at noon in India, sidereal (Lahiri)."""
 
     def __init__(self):
         self._seen: Dict[tuple, float] = {}
@@ -58,9 +54,8 @@ class Sky:
             return (self.longitude("Rahu", day) + 180) % 360
         key = (planet, day)
         if key not in self._seen:
-            ensure_lahiri_mode()
-            jd = swe.julday(day.year, day.month, day.day, 6.5)  # noon in India
-            self._seen[key] = swe.calc_ut(jd, self._IDS[planet], swe.FLG_SIDEREAL | swe.FLG_SWIEPH)[0][0]
+            jd = jyotish_sky.julian_day(day.year, day.month, day.day, 6.5)  # noon in India
+            self._seen[key] = jyotish_sky.sidereal_longitude(jd, planet)
         return self._seen[key]
 
     def sign(self, planet: str, day: date) -> int:

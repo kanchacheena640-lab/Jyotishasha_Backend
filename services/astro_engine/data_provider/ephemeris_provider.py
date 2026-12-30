@@ -1,16 +1,11 @@
-import swisseph as swe
 import datetime
 import pytz
+
+import jyotish_sky as sky
 
 # -----------------------------
 # CONFIG
 # -----------------------------
-
-# 👉 IMPORTANT: apne ephemeris path set karo
-swe.set_ephe_path('./ephe')
-
-# Lahiri Ayanamsa (Vedic)
-swe.set_sid_mode(swe.SIDM_LAHIRI)
 
 IST = pytz.timezone("Asia/Kolkata")
 
@@ -19,16 +14,7 @@ RASHIS = [
     "Libra","Scorpio","Sagittarius","Capricorn","Aquarius","Pisces"
 ]
 
-PLANETS = {
-    "Sun": swe.SUN,
-    "Moon": swe.MOON,
-    "Mars": swe.MARS,
-    "Mercury": swe.MERCURY,
-    "Jupiter": swe.JUPITER,
-    "Venus": swe.VENUS,
-    "Saturn": swe.SATURN,
-    "Rahu": swe.MEAN_NODE
-}
+PLANETS = (sky.SUN, sky.MOON, sky.MARS, sky.MERCURY, sky.JUPITER, sky.VENUS, sky.SATURN, sky.RAHU)
 
 
 # -----------------------------
@@ -39,11 +25,7 @@ def _to_julian_day(dt: datetime.datetime) -> float:
     """Convert datetime to Julian Day (UTC)"""
     dt_utc = dt.astimezone(pytz.UTC)
     hour = dt_utc.hour + dt_utc.minute/60 + dt_utc.second/3600
-    return swe.julday(dt_utc.year, dt_utc.month, dt_utc.day, hour)
-
-
-def _get_ayanamsa(jd: float) -> float:
-    return swe.get_ayanamsa_ut(jd)
+    return sky.julian_day(dt_utc.year, dt_utc.month, dt_utc.day, hour)
 
 
 # -----------------------------
@@ -55,17 +37,9 @@ def get_planet_longitude(planet: str, dt: datetime.datetime) -> float:
     Returns sidereal longitude (0–360°)
     """
     jd = _to_julian_day(dt)
-    ay = _get_ayanamsa(jd)
-
     if planet == "Ketu":
-        rahu_lon = swe.calc_ut(jd, swe.MEAN_NODE)[0][0]
-        sid = (rahu_lon - ay + 180) % 360
-    else:
-        pid = PLANETS[planet]
-        lon = swe.calc_ut(jd, pid)[0][0]
-        sid = (lon - ay) % 360
-
-    return sid
+        return (get_planet_longitude("Rahu", dt) + 180) % 360
+    return (sky.tropical_longitude(jd, planet) - sky.ayanamsa(jd)) % 360
 
 
 def get_planet_rashi(planet: str, dt: datetime.datetime) -> str:

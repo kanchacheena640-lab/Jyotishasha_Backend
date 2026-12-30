@@ -1,7 +1,7 @@
 # services/panchang_engine.py
 
 from datetime import datetime, timedelta
-import swisseph as swe
+import jyotish_sky as sky
 from services.sun_calc import calculate_sunrise_sunset  
 from services.astro_core import _tithi_number_at
 from services.astro_core import sidereal_longitudes
@@ -232,10 +232,6 @@ CHAUGHADIYA_NATURE_HI = {
     "ashubh": "अशुभ",
 }
 
-# --- Swiss Ephemeris setup ---
-swe.set_sid_mode(swe.SIDM_LAHIRI)
-FLAGS = swe.FLG_SIDEREAL | swe.FLG_SWIEPH
-
 # --- Output time zone (Dec 2026: Panchang for cities outside India) ---
 # Every calculation below stays in IST instants. Only the printed clock
 # times are converted when calculate_panchang() is given a `tz`.
@@ -254,7 +250,7 @@ def _fmt(dt, fmt, out_tz=None):
 # --- Utility conversions ---
 def _to_ut_julday(dt_ist):
     utc = dt_ist - timedelta(hours=5, minutes=30)
-    return swe.julday(
+    return sky.julian_day(
         utc.year,
         utc.month,
         utc.day,
@@ -303,7 +299,7 @@ def _approx_hindu_month(date_or_dt):
         dt = datetime(date_or_dt.year, date_or_dt.month, date_or_dt.day, 12)
 
     jd_ut = _to_ut_julday(dt)
-    sun_long = swe.calc_ut(jd_ut, swe.SUN, FLAGS)[0][0] % 360
+    sun_long = sky.sidereal_longitude(jd_ut, sky.SUN)
     idx = int((sun_long // 30) % 12)
     return HINDU_MONTHS[idx]
 
@@ -846,6 +842,8 @@ def calculate_panchang(date, lat, lon, language="en", ref_dt_ist=None, tz=None):
         "bhadra": bhadra,
         "ayanamsa": "Lahiri",
         "timezone": tz or "Asia/Kolkata",
+        # The place's clock on this day (noon: past any clock change), in minutes ahead of UTC.
+        "utc_offset_minutes": int(datetime(date.year, date.month, date.day, 12, tzinfo=out_tz or _IST_ZONE).utcoffset().total_seconds() // 60),
 
         # ✅ New non-breaking field
         "chaughadiya": chaughadiya,

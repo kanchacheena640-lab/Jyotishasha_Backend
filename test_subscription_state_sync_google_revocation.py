@@ -15,7 +15,7 @@ moved into GRACE) forever -- with no code path ever correcting it,
 since GRACE is one of the two statuses this service otherwise treats
 as "still legitimately entitled".
 
-The fix adds SubscriptionStateSyncService._check_google_revocation(),
+The fix adds SubscriptionStateSyncService._check_google_state(),
 called at the top of BOTH the ACTIVE and GRACE branches of
 sync_profile() (so an entitlement already incorrectly sitting in GRACE
 self-heals on the very next sweep, without waiting for the grace
@@ -48,7 +48,7 @@ OpenAI call, no real payment.
 
 import os
 import sys
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8")
@@ -155,6 +155,14 @@ class _FakeSubscriptionService:
 
     def record_refund(self, profile_id, transaction_reference=None):
         return self._record("record_refund", profile_id, transaction_reference=transaction_reference)
+
+
+    def renew_subscription(self, profile_id, expires_at, plan=None, selected_segment=None,
+                           transaction_reference=None):
+        return self._record(
+            "renew_subscription", profile_id, expires_at=expires_at,
+            transaction_reference=transaction_reference,
+        )
 
 
 class _FakeGooglePlayProvider:
@@ -373,6 +381,34 @@ def main():
               svc._subscription_service.calls[0][0] == "expire_trial")
         check("8: Google Play provider never called for a TRIAL profile (no purchase to check)",
               len(svc._google_play_provider.calls) == 0)
+        cleanup()
+
+        # ==========================================================
+        print("\n=== 8b: renewed at Google, RTDN missed -> renewed here too ===")
+        # ==========================================================
+        with db.engine.connect() as conn:
+            make_user(conn, TEST_PROFILE)
+            conn.commit()
+        make_mapping(TEST_PROFILE, purchase_token="tok-8b")
+        ist = timezone(timedelta(hours=5, minutes=30))
+        google_expiry = FUTURE.replace(tzinfo=timezone.utc).astimezone(ist)
+        for label, snapshot in (
+            ("ACTIVE", _active_snapshot(PAST)), ("GRACE", _grace_snapshot(PAST - timedelta(days=5))),
+        ):
+            for state in ("SUBSCRIPTION_STATE_ACTIVE", "SUBSCRIPTION_STATE_CANCELED"):
+                svc = build_service(snapshot, google_result=GooglePlaySubscriptionVerification(
+                    verification_status=GooglePlayVerificationStatus.VERIFIED, purchase_token="tok-8b",
+                    purchase_state=state, expiry_time=google_expiry, order_id="GPA.TEST-0001..0",
+                ))
+                svc.sync_profile(TEST_PROFILE)
+                check(f"8b: {label} + {state} with a later expiry renews, in naive UTC, once",
+                      svc._subscription_service.calls == [("renew_subscription", TEST_PROFILE, {
+                          "expires_at": FUTURE, "transaction_reference": "GPA.TEST-0001..0"})])
+        svc = build_service(_active_snapshot(FUTURE), google_result=GooglePlaySubscriptionVerification(
+            verification_status=GooglePlayVerificationStatus.VERIFIED, purchase_token="tok-8b",
+            purchase_state="SUBSCRIPTION_STATE_ACTIVE", expiry_time=google_expiry,
+        ))
+        check("8b: the same expiry is not a renewal", svc.sync_profile(TEST_PROFILE) is None)
         cleanup()
 
         # ==========================================================

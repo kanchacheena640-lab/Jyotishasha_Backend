@@ -12,7 +12,7 @@ module reproduces that math verbatim; it does NOT invent, adjust, or
 
 PURE FUNCTION CONTRACT (U4B.1 Section 1/2):
     classify_sade_sati(natal_moon_sign, saturn_sign) performs ZERO
-    ephemeris calls, ZERO I/O, ZERO imports of swisseph/
+    ephemeris calls, ZERO I/O, ZERO imports of jyotish_sky/
     smart_transit_engine/transit_engine/full_kundali_api. It depends on
     nothing but the two sign-name strings it is given -- no Lagna, no
     houses, no planet-filled payload, no DOB/TOB, no OpenAI. Resolving

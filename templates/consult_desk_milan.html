@@ -1,0 +1,44 @@
+{% extends "consult_desk_base.html" %}
+{% from "consult_desk_macros.html" import rows, chart_grid, maha_blocks with context %}
+{% block title %}{{ b.guide }}: {{ mt.title }}{% endblock %}
+{% block head %}
+<p class="sub">{{ mt.title }}, {{ today }}</p>
+<div class="couple">
+{% for p in couple %}
+<div><p class="person">{{ p.label }}{% if p.name %}: {{ p.name }}{% endif %}</p>
+<table class="who">
+  <tr><td class="k">{{ t.dob }}</td><td>{{ p.dob }}</td></tr>
+  <tr><td class="k">{{ t.tob }}</td><td>{{ p.tob }}{% if p.approx %} ({{ t.approx }}){% endif %}</td></tr>
+  <tr><td class="k">{{ t.pob }}</td><td>{{ p.place }}</td></tr>
+  <tr><td class="k">{{ t.lagna }}</td><td>{{ sign(p.lagna) }}</td></tr>
+  <tr><td class="k">{{ t.rashi }}</td><td>{{ sign(p.rashi) }}</td></tr>
+  <tr><td class="k">{{ mt.nakshatra }}</td><td>{{ p.nakshatra }} ({{ p.pada }})</td></tr>
+  {% if p.current %}<tr><td class="k">{{ t.now }}</td><td>{{ planet(p.current.mahadasha) }} / {{ planet(p.current.antardasha) }}<br>{{ dmy(p.current.start) }} – {{ dmy(p.current.end) }}</td></tr>{% endif %}
+</table></div>
+{% endfor %}
+</div>
+
+<h2>{{ mt.guna }}: {{ total }} / {{ max }}</h2>
+<table class="guna">
+  <tr><th>{{ mt.koota }}</th><th>{{ mt.boy }}</th><th>{{ mt.girl }}</th><th class="n">{{ mt.score }}</th><th>{{ mt.result }}</th></tr>
+  {% for k in kootas %}<tr class="{{ k.status }}"><td>{{ k.name }}</td><td>{{ k.boy }}</td><td>{{ k.girl }}</td><td class="n">{{ k.score }} / {{ k.max }}</td><td class="res">{{ k.result }}</td></tr>
+  {% endfor %}<tr class="total"><td colspan="3">{{ mt.total }}</td><td class="n">{{ total }} / {{ max }}</td><td></td></tr>
+</table>
+<p class="note">{% if cancelled_note %}{{ cancelled_note }} {% endif %}{{ mt.guide }}</p>
+<h3>{{ mt.mangal }}</h3>
+<p>{% for p in couple %}{{ p.label }}: <b>{{ p.mangal }}</b>{% if not loop.last %}, {% endif %}{% endfor %}{{ "।" if lang == "hi" else "." }} {{ mangal_result }}</p>
+
+{% if parts %}<h2>{{ mt.reading }}</h2>
+{% for heading, text in parts %}<h3>{{ heading }}</h3><p>{{ text }}</p>{% endfor %}{% endif %}
+
+<h2>{{ mt.charts }}</h2>
+{% for p in couple %}<h3>{{ p.label }}{% if p.name %}: {{ p.name }}{% endif %}</h3>
+<div class="pair">{{ chart_grid(p.charts) }}</div>{% endfor %}
+{% endblock %}
+{% block dasha %}
+{% for p in couple %}
+<h2 class="pb">{{ p.label }}{% if p.name %} ({{ p.name }}){% endif %}: {{ t.dasha }}</h2>
+<p class="key"><span class="on">{{ t.running }}</span></p>
+{{ maha_blocks(p.tree) }}
+{% endfor %}
+{% endblock %}

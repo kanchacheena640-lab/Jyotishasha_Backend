@@ -30,7 +30,7 @@ from services import mangalik_dosh_logic as MD  # noqa: E402
 
 SIGNS = ["Aries", "Taurus", "Gemini", "Cancer", "Leo", "Virgo", "Libra", "Scorpio", "Sagittarius", "Capricorn", "Aquarius", "Pisces"]
 DOSH_HOUSES = {1, 2, 4, 7, 8, 12}
-REAL_SWE = FK.swe
+REAL_SKY = FK.sky
 ROOT = os.path.dirname(os.path.abspath(__file__))
 
 
@@ -38,30 +38,26 @@ def expected_house(reference_sign, mars_sign):
     return ((mars_sign - reference_sign) % 12) + 1
 
 
-class _StandInSwe:
-    """Real swisseph, except the sidereal longitudes under test (ayanamsa 0, Ascendant chosen)."""
+class _StandInSky:
+    """The real jyotish_sky, except the positions under test (ayanamsa 0, Ascendant chosen)."""
 
     def __init__(self, longitudes):
         self.longitudes = longitudes
 
     def __getattr__(self, name):
-        return getattr(REAL_SWE, name)
+        return getattr(REAL_SKY, name)
 
-    def houses(self, jd, lat, lon, hsys):
-        cusps, ascmc = REAL_SWE.houses(jd, lat, lon, hsys)
-        ascmc = list(ascmc)
-        ascmc[0] = self.longitudes["ASC"]
-        return cusps, tuple(ascmc)
+    def tropical_ascendant(self, jd, latitude, longitude):
+        return self.longitudes["ASC"]
 
-    def get_ayanamsa(self, jd):
+    def ayanamsa(self, jd):
         return 0.0
 
-    get_ayanamsa_ut = get_ayanamsa
+    def sidereal_longitude(self, jd, body):
+        return self.longitudes[body]
 
-    def calc(self, jd, planet, flags=0):
-        return ((self.longitudes[planet], 0.0, 1.0, 0.0, 0.0, 0.0), flags)
-
-    calc_ut = calc
+    def is_retrograde(self, jd, body):
+        return False
 
 
 def _longitudes(asc, moon, mars, jupiter=None, venus=None):
@@ -72,27 +68,27 @@ def _longitudes(asc, moon, mars, jupiter=None, venus=None):
         return sign * 30 + 15.0
 
     return {
-        "ASC": lon(asc), REAL_SWE.MOON: lon(moon), REAL_SWE.MARS: lon(mars),
-        REAL_SWE.JUPITER: lon(rest if jupiter is None else jupiter), REAL_SWE.VENUS: lon(rest if venus is None else venus),
-        REAL_SWE.SUN: lon(rest), REAL_SWE.MERCURY: lon(rest), REAL_SWE.SATURN: lon(rest), REAL_SWE.MEAN_NODE: lon(rest),
+        "ASC": lon(asc), REAL_SKY.MOON: lon(moon), REAL_SKY.MARS: lon(mars),
+        REAL_SKY.JUPITER: lon(rest if jupiter is None else jupiter), REAL_SKY.VENUS: lon(rest if venus is None else venus),
+        REAL_SKY.SUN: lon(rest), REAL_SKY.MERCURY: lon(rest), REAL_SKY.SATURN: lon(rest), REAL_SKY.RAHU: lon(rest),
     }
 
 
 def planets_for(asc, moon, mars, **kw):
     """The exact planet list calculate_full_kundali() hands to the Mangal engine."""
-    FK.swe = _StandInSwe(_longitudes(asc, moon, mars, **kw))
+    FK.sky = _StandInSky(_longitudes(asc, moon, mars, **kw))
     try:
         return FK.calculate_planet_positions("1990-06-15", "12:00", 28.6139, 77.2090)
     finally:
-        FK.swe = REAL_SWE
+        FK.sky = REAL_SKY
 
 
 def full_kundali_for(asc, moon, mars, language="en", **kw):
-    FK.swe = _StandInSwe(_longitudes(asc, moon, mars, **kw))
+    FK.sky = _StandInSky(_longitudes(asc, moon, mars, **kw))
     try:
         return FK.calculate_full_kundali("SYNTHETIC Mangal", "1990-06-15", "12:00", 28.6139, 77.2090, language=language)
     finally:
-        FK.swe = REAL_SWE
+        FK.sky = REAL_SKY
 
 
 def mangal_for(asc, moon, mars, **kw):

@@ -2,6 +2,10 @@ import os
 import json
 from flask import Blueprint, jsonify, request
 from datetime import date, datetime
+from functools import lru_cache
+
+from services.ekadashi_engine import generate_year
+from services.place_time import place_tz
 
 # Blueprint define kiya
 ekadashi_bp = Blueprint('ekadashi_new', __name__)
@@ -88,6 +92,25 @@ def get_ekadashi_by_slug(slug):
             "message": f"Internal server error: {str(e)}"
         }), 500
     
+@lru_cache(maxsize=128)
+def _year_for_place(year, lat, lon):
+    return generate_year(year, lat, lon)["ekadashi_list"]
+
+
+def _place_year(year):
+    """(zone, rows) when ?latitude=&longitude= is a place outside India, else None.
+    A fast can fall on another date there, so the year is calculated for the place."""
+    lat = request.args.get("latitude", type=float)
+    lon = request.args.get("longitude", type=float)
+    if lat is None or lon is None or not (-60 <= lat <= 60 and -180 <= lon <= 180):
+        return None
+    if abs(year - datetime.now().year) > 2:
+        return None
+    lat, lon = round(lat, 1), round(lon, 1)
+    tz = place_tz(lat, lon)
+    return (tz, _year_for_place(year, lat, lon)) if tz else None
+
+
 @ekadashi_bp.route('/api/ekadashi/all', methods=['GET'])
 def get_all_ekadashi():
     """
@@ -98,6 +121,20 @@ def get_all_ekadashi():
     # 1. Year determine karein
     requested_year = request.args.get('year', type=int) or datetime.now().year
     
+    try:
+        local = _place_year(requested_year)
+    except ValueError:
+        local = None  # no sunrise data for the place: the India calendar below
+    if local:
+        tz, rows = local
+        return jsonify({
+            "status": "success",
+            "year": requested_year,
+            "count": len(rows),
+            "timezone": tz,
+            "data": rows
+        })
+
     # 2. File path setup
     file_path = os.path.join(DATA_DIR, f"ekadashi_{requested_year}.json")
     

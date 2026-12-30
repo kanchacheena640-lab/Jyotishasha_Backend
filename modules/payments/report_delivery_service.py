@@ -29,14 +29,15 @@ def pdf_artifact_is_usable(pdf_path: str | None) -> bool:
 def review_invitation(order: Order) -> str:
     """F10-P15: personal verified-buyer review link, or "" when review links are
     not configured (REVIEW_LINK_SECRET unset) -- the email is then unchanged.
-    The token sits in the URL fragment so it never reaches server logs."""
+    The token sits in the URL fragment so it never reaches server logs. email_utils turns this block into stars and a button
+    in the HTML part, so the link must stay in a paragraph of its own."""
     if not review_links_enabled() or not order.id or not order.email:
         return ""
     is_hi = (order.language or "").lower().startswith("hi")
     link = f"{SITE_URL}{'/hi' if is_hi else ''}/review#t={issue_review_token(order.id, order.email)}"
     if is_hi:
-        return f"\n\nअपना अनुभव साझा करें (केवल इस रिपोर्ट के खरीदार ही समीक्षा कर सकते हैं):\n{link}"
-    return f"\n\nShare your experience (only buyers of this report can review it):\n{link}"
+        return f"\n\nआपको रिपोर्ट कैसी लगी? यहाँ अपनी राय लिखें:\n{link}"
+    return f"\n\nHow was your report? Write a review here:\n{link}"
 
 
 def report_display_name(order: Order) -> str:

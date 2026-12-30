@@ -149,7 +149,7 @@ def build_love_profile_context(kundali: Dict[str, Any]) -> Dict[str, Any]:
             "name": fifth_lord_name,
             **_planet_summary(fifth_lord),
             # NOT AVAILABLE: full_kundali_api.calculate_planet_positions()
-            # only reads longitude (swe.calc(...)[0][0]) for natal planets
+            # only reads longitude for natal planets
             # and never captures speed, so retrograde status cannot be
             # read from the existing backend output. Recomputing it here
             # would duplicate planet-calculation logic the Lab must never
