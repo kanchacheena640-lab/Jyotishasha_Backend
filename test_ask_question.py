@@ -454,6 +454,22 @@ class PastFactsTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             asknow_desk.result(ai("ठीक", points=[{"area": "काम", "what": f"{{{now}.end}} तक"}]), facts, ["Other"], True)
 
+    def test_same_day_is_written_once(self):
+        facts = asknow_desk.facts_for(BIRTH, "मुझे अभी क्या परेशानी आ रही है?", True)
+        day = next(r["id"] for r in facts["dasha"]["antardashas"] if r["state"] == "current") + ".start"
+        for joiner in (" और ", ", ", " and "):
+            text = asknow_desk.result(ai(f"बदलाव {{{day}}}{joiner}{{{day}}} को हुआ।"), facts, ["Other"], True)["answer"]
+            self.assertRegex(text, r"^बदलाव \d\d-\d\d-\d{4} को हुआ।")
+
+    def test_each_fixed_question_has_its_own_opening(self):
+        pairs = (("मुझे अभी क्या परेशानी आ रही है?", "What's troubling me right now?"),
+                 ("मेरे पिछले 2 महीने कैसे गए?", "How have my last 2 months been?"),
+                 ("मेरी ज़िंदगी का सबसे मुश्किल समय कब था?", "When was the hardest time of my life?"),
+                 ("मेरे मन में अभी क्या चल रहा है?", "What's on my mind right now?"))
+        rules = [{asknow_desk._opening(q) for q in pair} for pair in pairs]
+        self.assertEqual([len(r) for r in rules], [1, 1, 1, 1])
+        self.assertEqual(len(set.union(*rules)), 4)
+
     def test_the_free_questions_name_no_matter(self):
         # The same texts as FREE_QUESTIONS on the website and in the app.
         for q in ("मुझे अभी क्या परेशानी आ रही है?", "मेरे पिछले 2 महीने कैसे गए?", "मेरी ज़िंदगी का सबसे मुश्किल समय कब था?",
