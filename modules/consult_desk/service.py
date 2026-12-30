@@ -97,8 +97,7 @@ def _run(job_id: str, prompt: str, facts: dict, parse) -> None:
 
 def _run_task(job_id: str, task) -> None:
     try:
-        task()
-        job = {"status": "done", "answer": True}
+        job = {"status": "done", "answer": task() or True}
     except Exception as exc:
         logger.error("consult_desk task failed: %s", type(exc).__name__)
         job = {"status": "failed", "error": type(exc).__name__}
@@ -106,7 +105,7 @@ def _run_task(job_id: str, task) -> None:
 
 
 def start_task(task) -> str:
-    """Run a slow call without a result, like sending an email, outside the request; poll it like an AI job."""
+    """Run a slow call, like sending an email, outside the request; poll it like an AI job."""
     job_id = uuid.uuid4().hex
     _save(job_id, {"status": "running"})
     threading.Thread(target=_run_task, args=(job_id, task), daemon=True).start()

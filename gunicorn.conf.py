@@ -16,6 +16,12 @@ import sys
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
 
+# An Ask Now answer waits about 10 s for the AI. With gunicorn's default (one worker, one request at a
+# time) every other visitor waits with it, so requests run on threads instead. GUNICORN_THREADS=1 goes back.
+_threads = int(os.environ.get("GUNICORN_THREADS") or 8)
+worker_class = "gthread" if _threads > 1 else "sync"
+threads = _threads
+
 
 def on_starting(server):
     if os.environ.get("SKIP_DB_UPGRADE_ON_START") == "1":

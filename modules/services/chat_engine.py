@@ -23,6 +23,7 @@ import os
 from services.full_kundali_service import generate_full_kundali_payload
 from services.personalization_engine import calculate_house
 from transit_engine import get_current_positions
+from modules.services import asknow_desk
 from modules.services.asknow_category_service import get_active_category_names
 
 logger = logging.getLogger("chat_engine")
@@ -367,6 +368,14 @@ def _format_current_transits(transit: dict, lagna_sign) -> str:
 
 
 def chat_engine(birth_data: dict, question: str) -> dict:
+    """The Consult Desk style answer when ASKNOW_DESK_ENGINE is on, otherwise the classic one. Same keys either way."""
+    if asknow_desk.enabled():
+        client = _get_client().with_options(timeout=_GENERATION_TIMEOUT_SECONDS, max_retries=0)
+        return asknow_desk.answer(client, _MODEL, birth_data, question, _get_active_concern_categories())
+    return classic_answer(birth_data, question)
+
+
+def classic_answer(birth_data: dict, question: str) -> dict:
     """
     Core chat engine used by BOTH:
     - Free daily chat

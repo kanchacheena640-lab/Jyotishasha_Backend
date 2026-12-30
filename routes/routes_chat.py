@@ -396,6 +396,7 @@ def _answer_free(user_id: int):
         # itself already happened either way). Only the exception's own
         # TYPE is inspected -- never str(exc)/repr(exc)/a traceback.
         failure_reason = "timeout" if isinstance(exc, APITimeoutError) else "unknown"
+        current_app.logger.warning("ask now failed: %s", type(exc).__name__)
         _emit_asknow_event(event_name="asknow_answer_failed", source="free", failure_reason=failure_reason)
         return jsonify({
             "success": False,
@@ -501,6 +502,7 @@ def _answer_pack(user_id: int):
         # compensation attempt above. Only the exception's own TYPE is
         # inspected -- never str(exc)/repr(exc)/a traceback.
         failure_reason = "timeout" if isinstance(exc, APITimeoutError) else "unknown"
+        current_app.logger.warning("ask now failed: %s", type(exc).__name__)
         _emit_asknow_event(event_name="asknow_answer_failed", source="pack", failure_reason=failure_reason)
         return jsonify({
             "success": False,

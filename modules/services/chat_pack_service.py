@@ -299,7 +299,10 @@ def deduct_question(user_id):
     if not pack:
         return {"success": False, "message": "No active ChatPack 51 remaining"}
 
+    # Requests run on threads: the row lock keeps two at the same moment from using the same question.
+    pack = ChatPack.query.filter_by(id=pack.id).populate_existing().with_for_update().one()
     if pack.remaining_questions() <= 0:
+        db.session.rollback()
         return {"success": False, "message": "No remaining questions in pack"}
 
     pack.questions_used += 1

@@ -62,7 +62,12 @@ def use_free_quota(user_id):
     restoration exact rather than a guess.
     """
     record = get_free_record(user_id)
+    # Requests run on threads: the row lock keeps two at the same moment from both getting today's answer.
+    record = FreeDailyQuestion.query.filter_by(id=record.id).populate_existing().with_for_update().one()
     previous_last_used_date = record.last_used_date
+    if previous_last_used_date == _today_str():
+        db.session.rollback()
+        raise ValueError("free question already used today")
     record.last_used_date = _today_str()
     db.session.commit()
     return record, previous_last_used_date
