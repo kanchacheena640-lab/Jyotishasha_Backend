@@ -1,0 +1,137 @@
+"""Ask Now on the Consult Desk's facts: switch, prompt, dates, failures, admin comparison (no network, no DB)."""
+import json
+import os
+import threading
+import time
+import unittest
+from types import SimpleNamespace
+from unittest import mock
+
+os.environ.setdefault("OPENAI_API_KEY", "sk-local-test-unused")
+os.environ.setdefault("FCM_SERVICE_ACCOUNT_JSON", '{"project_id": "local-test"}')
+os.environ.setdefault("ADMIN_BRIDGE_SECRET", "test-bridge-secret-123456789012345")
+os.environ.pop("REDIS_URL", None)
+os.environ.pop("ASKNOW_DESK_ENGINE", None)
+
+from flask import Flask
+from flask_jwt_extended import JWTManager
+
+from modules.consult_desk.facts import dmy
+from modules.services import asknow_desk, chat_engine
+from routes.routes_consult_desk import routes_consult_desk
+
+KEY = {"X-Admin-Bridge-Key": os.environ["ADMIN_BRIDGE_SECRET"]}
+BIRTH = {"name": "T", "dob": "1990-08-15", "tob": "10:30", "pob": "Delhi", "lat": 28.6139, "lng": 77.209}
+QUESTION = "Meri naukri kab lagegi?"
+CATEGORIES = ["Job & Career", "Other"]
+FACTS = asknow_desk.facts_for(BIRTH, QUESTION)
+NEXT = next(a for a in FACTS["dasha"]["antardashas"] if a["state"] == "future")
+
+
+def reply(**over):
+    return json.dumps({"say_to_client": f"Naukri {{{NEXT['id']}.start}} ke baad lagegi.", "language": "hinglish",
+                       "planetary_reason": "Dashmesh ki dasha hai.", "concern_category": "Job & Career", **over})
+
+
+class FakeClient:
+    def __init__(self, content="", error=None):
+        self.content, self.error, self.calls, self.options = content, error, [], None
+        self.chat = SimpleNamespace(completions=self)
+
+    def with_options(self, **options):
+        self.options = options
+        return self
+
+    def create(self, **kwargs):
+        self.calls.append(kwargs)
+        if self.error:
+            raise self.error
+        return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=self.content))])
+
+
+def ask(client, on="true"):
+    with mock.patch.dict(os.environ, {"ASKNOW_DESK_ENGINE": on}), mock.patch.object(chat_engine, "_client", client), \
+            mock.patch.object(chat_engine, "get_active_category_names", return_value=CATEGORIES):
+        return chat_engine.chat_engine(BIRTH, QUESTION)
+
+
+class DeskEngineTests(unittest.TestCase):
+    def test_off_by_default(self):
+        client = FakeClient('{"answer": "purana", "concern_category": "Other"}')
+        self.assertEqual(ask(client, "")["answer"], "purana")
+        self.assertIn("DASHA REFERENCE", client.calls[0]["messages"][-1]["content"])
+
+    def test_the_code_fills_in_the_date(self):
+        client = FakeClient(reply())
+        out = ask(client)
+        self.assertIn(f"Naukri {dmy(NEXT['start'])} ke baad", out["answer"])
+        self.assertIn("**Grahon ka karan:** Dashmesh", out["answer"])
+        self.assertTrue(out["answer"].endswith(asknow_desk.DISCLAIMER))  # the app translates exactly this line
+        self.assertEqual(out["concern_category"], "Job & Career")
+        self.assertEqual(client.options, {"timeout": 20, "max_retries": 0})
+        json.dumps(out)  # stored as the replay of an answered question
+
+    def test_prompt_has_the_desk_facts(self):
+        prompt = asknow_desk.build_app_prompt(FACTS, QUESTION, CATEGORIES)
+        for text in ("D9", "D10", "ANTARDASHA PERIODS", "PLANET STAYS", "Topic: career", QUESTION, "Job & Career, Other"):
+            self.assertIn(text, prompt)
+
+    def test_unusable_answers_and_errors_raise(self):
+        """Raising is what gives the question back to the user."""
+        for client in (FakeClient("not json"), FakeClient(reply(say_to_client="")), FakeClient(reply(say_to_client="{A999.end}")),
+                       FakeClient(error=RuntimeError("down"))):
+            with self.assertRaises((ValueError, RuntimeError)):
+                ask(client)
+
+    def test_unknown_category_and_language(self):
+        text, category = asknow_desk.parse_app_answer(reply(concern_category="X", language="fr"), FACTS, CATEGORIES)
+        self.assertIsNone(category)
+        self.assertIn(asknow_desk.REASON_LABEL["en"], text)
+
+    def test_same_facts_on_many_threads(self):
+        births = [{**BIRTH, "dob": f"19{70 + i}-0{1 + i % 9}-1{i % 9}", "tob": f"{i:02}:15"} for i in range(16)]
+        serial = [asknow_desk.facts_for(b, QUESTION) for b in births]
+        out = [None] * 16
+        threads = [threading.Thread(target=lambda i=i: out.__setitem__(i, asknow_desk.facts_for(births[i], QUESTION)))
+                   for i in range(16)]
+        [t.start() for t in threads]
+        [t.join() for t in threads]
+        for a, b in zip(serial, out):
+            self.assertEqual({k: a[k] for k in a if k != "transits"}, {k: b[k] for k in b if k != "transits"})
+            self.assertEqual(a["transits"]["stays"], b["transits"]["stays"])
+
+
+class AdminComparisonTests(unittest.TestCase):
+    def setUp(self):
+        app = Flask(__name__)
+        app.config["JWT_SECRET_KEY"] = "x" * 32
+        JWTManager(app)
+        app.register_blueprint(routes_consult_desk)
+        self.http = app.test_client()
+
+    def post(self, headers=KEY, **over):
+        return self.http.post("/admin/api/consult-desk/asknow-test", headers=headers,
+                              json={**BIRTH, "question": QUESTION, "engine": "new", **over})
+
+    def test_guard_and_checks(self):
+        self.assertIn(self.post(headers={}).status_code, (401, 403))
+        for bad in ({"engine": "x"}, {"question": ""}, {"dob": "x"}):
+            self.assertEqual(self.post(**bad).status_code, 400)
+
+    def test_each_engine(self):
+        for engine, content, expected in (("old", '{"answer": "purana"}', "purana"), ("new", reply(), "Naukri"),
+                                          ("new_big", reply(), "Naukri")):
+            with mock.patch.object(chat_engine, "_client", FakeClient(content)), \
+                    mock.patch.object(chat_engine, "get_active_category_names", return_value=CATEGORIES):
+                job_id = self.post(engine=engine).get_json()["job_id"]
+                for _ in range(100):
+                    job = self.http.get(f"/admin/api/consult-desk/{job_id}", headers=KEY).get_json()
+                    if job["status"] != "running":
+                        break
+                    time.sleep(0.05)
+            self.assertEqual(job["status"], "done", engine)
+            self.assertIn(expected, job["answer"]["text"])
+
+
+if __name__ == "__main__":
+    unittest.main()

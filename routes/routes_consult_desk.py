@@ -1,5 +1,6 @@
 """Owner-only Consult Desk (one client, or a boy and a girl for Kundali Milan): birth details -> charts and a first AI reading, client's questions -> AI answers, and all of it as a PDF to save or email."""
 import re
+import time
 from datetime import datetime
 
 from flask import Blueprint, Response, jsonify, request
@@ -14,6 +15,7 @@ from modules.consult_desk.prompt import (
 )
 from modules.consult_desk.topics import TOPICS, detect_topic
 from modules.reviews import rate_limit
+from modules.services import asknow_desk, chat_engine
 from routes.routes_app_version import admin_or_bridge_required
 from services.birth_timezone_resolver import BirthTimezoneError
 
@@ -23,6 +25,20 @@ MAX_HISTORY = 6
 HOURLY_LIMIT = 60
 HOURLY_EMAIL_LIMIT = 30
 MAX_PDF_QUESTIONS = 30
+HOURLY_ASKNOW_TESTS = 90
+
+
+def _desk_engine(model: str):
+    return lambda birth, question, categories: asknow_desk.answer(
+        chat_engine._get_client().with_options(timeout=service.AI_TIMEOUT_SECONDS, max_retries=0), model, birth, question,
+        categories)
+
+
+ASKNOW_ENGINES = {
+    "old": lambda birth, question, categories: chat_engine.classic_answer(birth, question),
+    "new": _desk_engine(chat_engine._MODEL),
+    "new_big": _desk_engine(service.DEFAULT_MODEL),
+}
 BIRTH_MESSAGE = "Birth date, time aur place sahi bharo."
 COUPLE_MESSAGE = "Ladke aur ladki dono ki birth date, time aur place sahi bharo."
 LIMIT_MESSAGE = "Ek ghante ki limit puri ho gayi, thodi der baad try karo."
@@ -166,6 +182,31 @@ def consult_desk_email():
     name, language, date_dmy = _clean(data.get("name"), 80), data.get("language") or "hi", datetime.now(IST).strftime("%d-%m-%Y")
     return jsonify({"job_id": service.start_task(
         lambda: mail.send_summary(to_email, name, language, date_dmy, pdf))}), 200
+
+
+@routes_consult_desk.route("/admin/api/consult-desk/asknow-test", methods=["POST"])
+@admin_or_bridge_required
+def asknow_test():
+    """One question through one Ask Now engine, to compare the old and new answers. No user, quota or history."""
+    data = request.get_json(silent=True)
+    data = data if isinstance(data, dict) else {}
+    birth, question = _birth(data), _clean(data.get("question"), 1000)
+    if birth is None or not question:
+        return _bad(BIRTH_MESSAGE if birth is None else "Sawal likho.")
+    if data.get("engine") not in ASKNOW_ENGINES:
+        return _bad("Unknown engine.")
+    if not rate_limit.allow("asknow-test", "admin", HOURLY_ASKNOW_TESTS, 3600):
+        return _bad(LIMIT_MESSAGE, 429)
+    run = ASKNOW_ENGINES[data["engine"]]
+    birth = {**birth, "name": "", "pob": "", "tz": "+05:30"}
+    categories = chat_engine._get_active_concern_categories()
+
+    def task():
+        started = time.monotonic()
+        text = run(birth, question, categories)["answer"]
+        return {"text": text, "seconds": round(time.monotonic() - started, 1)}
+
+    return jsonify({"job_id": service.start_task(task)}), 200
 
 
 @routes_consult_desk.route("/admin/api/consult-desk/<job_id>", methods=["GET"])

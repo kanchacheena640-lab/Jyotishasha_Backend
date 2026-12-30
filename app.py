@@ -58,6 +58,7 @@ from routes.routes_astro_session import handle_captured, routes_astro_session
 from routes.routes_inner_sky import routes_inner_sky
 from routes.routes_comment_dm import routes_comment_dm
 from routes.routes_customer_emails import routes_customer_emails
+from routes.routes_ask import routes_ask
 from routes.routes_admin_audiences import routes_admin_audiences
 from routes.routes_admin_notifications import routes_admin_notifications
 from routes.routes_activity_events import routes_activity_events
@@ -174,6 +175,7 @@ app.register_blueprint(routes_astro_session)
 app.register_blueprint(routes_inner_sky)
 app.register_blueprint(routes_comment_dm)
 app.register_blueprint(routes_customer_emails)
+app.register_blueprint(routes_ask)
 app.register_blueprint(routes_admin_audiences)
 app.register_blueprint(routes_admin_notifications)
 app.register_blueprint(routes_activity_events)
@@ -398,6 +400,11 @@ def webhook():
         # would make Razorpay retry and in the end switch the webhook off.
         if Order.query.filter_by(razorpay_order_id=razorpay_order_id).first() is None and handle_captured(payment_entity):
             return jsonify({"status": "Webhook received (call session)"}), 200
+
+        # A question pack bought on the website: activate it even if the buyer closed the page after paying.
+        from modules.services.chat_pack_service import activate_captured_pack
+        if activate_captured_pack(razorpay_order_id, razorpay_payment_id, payment_entity.get("amount")):
+            return jsonify({"status": "Webhook received (question pack)"}), 200
 
         # Section E -- notes is read ONLY for the non-PII campaign
         # attribution snapshot (Task 10A, unchanged) -- NEVER as a

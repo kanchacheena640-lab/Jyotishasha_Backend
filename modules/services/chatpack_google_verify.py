@@ -17,7 +17,8 @@ PRODUCT MAPPING (business contract)
     asknow8q  -> 8 questions / ₹51   (legacy -- MUST remain valid for
                  old/pending purchases already in flight; unchanged
                  from the original behavior)
-    asknow10q -> 10 questions / ₹100 (new Ask Now product)
+    asknow10q -> 10 questions / ₹100 (old app versions)
+    asknow5q  -> 5 questions / ₹99 (Ek Sawal Challenge pack)
 Any other product_id is rejected outright -- never silently mapped to
 asknow8q or any other entry.
 
@@ -190,6 +191,7 @@ _PRODUCT_PURCHASED_STATE = 0
 CHATPACK_PRODUCT_MAP = {
     "asknow8q": {"amount": 51, "questions_total": 8},
     "asknow10q": {"amount": 100, "questions_total": 10},
+    "asknow5q": {"amount": 99, "questions_total": 5},
 }
 
 # Ask Now P0 -- HTTP status for every rejection this service can return.

@@ -67,9 +67,9 @@ def get_job(job_id: str) -> dict | None:
     return job if expires > time.time() else None
 
 
-def _complete(prompt: str) -> tuple:
+def _complete(prompt: str, timeout: float = AI_TIMEOUT_SECONDS) -> tuple:
     """(content, model). Falls back to the model already in use if the better one is unavailable."""
-    client = _get_client().with_options(timeout=AI_TIMEOUT_SECONDS, max_retries=0)
+    client = _get_client().with_options(timeout=timeout, max_retries=0)
     model = os.getenv("CONSULT_DESK_AI_MODEL") or DEFAULT_MODEL
     kwargs = {"messages": [{"role": "user", "content": prompt}], "response_format": {"type": "json_object"}}
     try:
@@ -97,8 +97,7 @@ def _run(job_id: str, prompt: str, facts: dict, parse) -> None:
 
 def _run_task(job_id: str, task) -> None:
     try:
-        task()
-        job = {"status": "done", "answer": True}
+        job = {"status": "done", "answer": task() or True}
     except Exception as exc:
         logger.error("consult_desk task failed: %s", type(exc).__name__)
         job = {"status": "failed", "error": type(exc).__name__}
@@ -106,7 +105,7 @@ def _run_task(job_id: str, task) -> None:
 
 
 def start_task(task) -> str:
-    """Run a slow call without a result, like sending an email, outside the request; poll it like an AI job."""
+    """Run a slow call, like sending an email, outside the request; poll it like an AI job."""
     job_id = uuid.uuid4().hex
     _save(job_id, {"status": "running"})
     threading.Thread(target=_run_task, args=(job_id, task), daemon=True).start()

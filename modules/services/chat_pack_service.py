@@ -110,22 +110,24 @@ def _emit_chatpack_event(
 
 CHATPACK_AMOUNT = 51
 CHATPACK_QUESTIONS = 8
+CHALLENGE_PACK_AMOUNT = 99
+CHALLENGE_PACK_QUESTIONS = 5
 
 
 # ----------------------------------------------------------
 # 1) CREATE ORDER
 # ----------------------------------------------------------
-def create_chatpack_order(user_id):
+def create_chatpack_order(user_id, amount=CHATPACK_AMOUNT, questions=CHATPACK_QUESTIONS):
     """
-    Step-1: Create Razorpay order for ₹51 ChatPack.
+    Step-1: Create Razorpay order for a ChatPack (₹51 by default).
     """
-    amount_paise = CHATPACK_AMOUNT * 100  # Razorpay needs paise
+    amount_paise = amount * 100  # Razorpay needs paise
 
     payload = {
         "amount": amount_paise,
         "currency": "INR",
-        "receipt": f"chatpack51_{user_id}_{int(datetime.utcnow().timestamp())}",
-        "notes": {"type": "chatpack_51"},
+        "receipt": f"chatpack{amount}_{user_id}_{int(datetime.utcnow().timestamp())}",
+        "notes": {"type": f"chatpack_{amount}"},
     }
 
     razorpay_order = razorpay_client.order.create(payload)
@@ -133,8 +135,8 @@ def create_chatpack_order(user_id):
     # Create pending DB entry
     pack = ChatPack(
         user_id=user_id,
-        amount=CHATPACK_AMOUNT,
-        questions_total=CHATPACK_QUESTIONS,
+        amount=amount,
+        questions_total=questions,
         status="pending",
         razorpay_order_id=razorpay_order["id"],
     )
@@ -266,6 +268,30 @@ def verify_chatpack_payment(order_id, payment_id, signature, user_id):
     }
 
 
+def activate_captured_pack(order_id, payment_id, amount_paise) -> bool:
+    """Razorpay's own (already signature-checked) payment.captured for a pack order. True if the order is a pack."""
+    pack = ChatPack.query.filter_by(razorpay_order_id=order_id).with_for_update().first()
+    if pack is None:
+        db.session.rollback()
+        return False
+    if pack.status == "success":
+        db.session.rollback()
+        return True
+    if amount_paise != pack.amount * 100:
+        db.session.rollback()
+        logging.getLogger("chat_pack").error("captured amount does not match pack order (pack_id=%s)", pack.id)
+        return True
+    pack.razorpay_payment_id = payment_id
+    pack.status = "success"
+    pack.verified_at = datetime.utcnow()
+    db.session.commit()
+    _emit_chatpack_event(
+        event_name="payment_verified", entity_id=pack.id, order_reference=order_id, amount=pack.amount, currency="INR",
+        dedupe_key=f"payment_verified:RAZORPAY:CHATPACK:{payment_id}",
+    )
+    return True
+
+
 # ----------------------------------------------------------
 # 3) GET ACTIVE PACK
 # ----------------------------------------------------------
@@ -299,7 +325,10 @@ def deduct_question(user_id):
     if not pack:
         return {"success": False, "message": "No active ChatPack 51 remaining"}
 
+    # Requests run on threads: the row lock keeps two at the same moment from using the same question.
+    pack = ChatPack.query.filter_by(id=pack.id).populate_existing().with_for_update().one()
     if pack.remaining_questions() <= 0:
+        db.session.rollback()
         return {"success": False, "message": "No remaining questions in pack"}
 
     pack.questions_used += 1
