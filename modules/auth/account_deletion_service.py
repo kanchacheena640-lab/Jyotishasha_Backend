@@ -101,6 +101,7 @@ from modules.models_user import AppUser, UserDashaTimeline
 from modules.models_premium_subscription import CurrentEntitlement, SubscriptionEvent
 from modules.models_subscription_purchase_mapping import SubscriptionPurchaseMapping
 from modules.subscription.models import Subscription
+from modules.ask_question import free_once
 from modules.ask_question.models import AskStreak
 from modules.models_chat_pack import ChatPack
 from modules.models_asknow import AskNowOrder
@@ -424,6 +425,8 @@ def delete_account_data(resolved_identity: ResolvedIdentity) -> DeletionResult:
 
             # Ask Now streak: keyed by users.id, no foreign key.
             AskStreak.query.filter_by(user_id=users_id).delete(synchronize_session=False)
+            # The hash of the email stays, so that one person gets one free answer; the birth hash goes.
+            free_once.forget_birth(users_id)
 
             db.session.delete(resolved_identity.user)
             user_deleted = True

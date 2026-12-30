@@ -12,7 +12,7 @@ from sqlalchemy.dialects.postgresql import insert
 
 from extensions import db
 from models import Order
-from modules.ask_question.models import AskVisitStep
+from modules.ask_question.models import AskFreeUse, AskVisitStep
 from modules.auth.models import User
 from modules.consultation.booking import RECTIFICATION_SLUG
 from modules.customer_emails.service import ignored_emails
@@ -76,7 +76,18 @@ def stats(first: date, last: date) -> dict:
                          .filter(*inside, S.step == "failed").group_by(S.detail).all()),
         "visits": list(visits.values()),
         "money": _money(start, end),
+        "app": _app(start, end),
     }
+
+
+def _app(start: datetime, end: datetime) -> dict:
+    """The app's free answers and what their readers said (yes / no only)."""
+    F = AskFreeUse
+    rows = (db.session.query(F.verdict, F.retry_verdict, F.retried_at)
+            .filter(F.channel == "app", F.created_at >= start, F.created_at < end).all())
+    return {"answers": len(rows), "yes": sum(v == "yes" for v, _, _ in rows), "no": sum(v == "no" for v, _, _ in rows),
+            "retries": sum(t is not None for _, _, t in rows), "retry_yes": sum(r == "yes" for _, r, _ in rows),
+            "retry_no": sum(r == "no" for _, r, _ in rows)}
 
 
 def _money(start: datetime, end: datetime) -> dict:

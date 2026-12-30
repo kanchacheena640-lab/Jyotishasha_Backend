@@ -21,7 +21,7 @@ from extensions import db
 from flask_jwt_extended import create_access_token
 from models import Order
 from modules.ask_question import free_once, funnel, service, streak, web_login
-from modules.ask_question.models import AskStreak, AskVisitStep
+from modules.ask_question.models import AskFreeUse, AskStreak, AskVisitStep
 from modules.auth.models import User
 from modules.models_chat_pack import ChatPack
 from modules.reviews import rate_limit
@@ -209,12 +209,12 @@ class AskTests(unittest.TestCase):
             self.uid = user.id
             return {"Authorization": f"Bearer {create_access_token(identity=str(user.id))}"}
 
-    def days(self, *offsets):
-        """The user opens the horoscope on these days (0 = today)."""
+    def days(self, *offsets, share=(-3, -1, 4, 5)):
+        """The user opens the horoscope on these days (0 = today) and shares on those also in `share`."""
         today = datetime.utcnow().date()
         with app.app_context():
             for n in offsets:
-                streak.mark(self.uid, today + timedelta(days=n))
+                streak.mark(self.uid, today + timedelta(days=n), shared=n in share)
             out = streak.status(self.uid, today)
             return out["days"], out["reward"]
 
@@ -226,10 +226,14 @@ class AskTests(unittest.TestCase):
     def test_streak_api(self):
         headers = self.app_user()
         first = self.http.get("/api/ask/status", headers=headers).get_json()["streak"]
-        self.assertEqual(first, {"days": 0, "goal": 7, "done_today": False, "reward": 0})
+        self.assertEqual(first, {"days": 0, "goal": 7, "done_today": False, "shares": 0, "share_goal": 2,
+                                 "shared_today": False, "reward": 0})
         for _ in range(2):  # the same day counts once
             r = self.http.post("/api/ask/streak", headers=headers, json={"day": "2020-01-01"}).get_json()
-            self.assertEqual(r["streak"], {"days": 1, "goal": 7, "done_today": True, "reward": 0})
+            self.assertEqual((r["streak"]["days"], r["streak"]["done_today"], r["streak"]["shares"]), (1, True, 0))
+        for _ in range(2):  # two shares on one day count once
+            r = self.http.post("/api/ask/streak", headers=headers, json={"shared": True}).get_json()
+            self.assertEqual((r["streak"]["shares"], r["streak"]["shared_today"]), (1, True))
         web = self.login("w" + self.email)
         self.assertEqual(self.http.post("/api/ask/streak", headers=web, json={}).get_json()["streak"]["days"], 0)
 
@@ -253,13 +257,84 @@ class AskTests(unittest.TestCase):
 
     def test_never_more_than_one_earned_question(self):
         self.app_user()
-        self.assertEqual(self.days(*range(-13, 1)), (7, 1))
+        self.assertEqual(self.days(*range(-13, 1), share=(-10, -9, -3, -1)), (7, 1))
         with app.app_context():
             self.assertTrue(streak.use_reward(self.uid))
             db.session.commit()
             self.assertFalse(streak.use_reward(self.uid))
         self.assertEqual(self.days(0), (7, 0))  # the same day does not earn again
         self.assertEqual(self.days(*range(1, 8))[1], 1)  # the next 7 days do
+
+    def test_the_streak_waits_for_the_second_share(self):
+        self.app_user()
+        self.assertEqual(self.days(*range(-7, 0), share=(-5,)), (7, 0))
+        self.assertEqual(self.days(0, share=()), (7, 0))  # day 8 does not start again
+        self.assertEqual(self.days(0, share=(0,)), (7, 1))
+        self.assertEqual(self.days(0, share=(0,)), (7, 1))
+
+    def test_a_new_streak_needs_new_shares(self):
+        self.app_user()
+        self.assertEqual(self.days(*range(-7, 0)), (0, 1))
+        self.days(0, share=())
+        with app.app_context():
+            self.assertEqual(db.session.get(AskStreak, self.uid).shares, 0)
+
+    # --- the app: did it match?
+    def verdict(self, headers, matched):
+        r = self.http.post("/api/ask/verdict", headers=headers, json={"matched": matched})
+        self.assertEqual(r.status_code, 200, r.data)
+        return r.get_json()["free_retry"]
+
+    def test_no_match_opens_one_more_try_for_corrected_details(self):
+        headers, other = self.app_user(), {**BIRTH, "tob": "11:10"}
+        self.answers(GOOD)
+        self.assertFalse(self.verdict(headers, False))  # nothing answered yet
+        self.assertEqual(self.ask(headers, retry=True).status_code, 402)
+        self.ask_and_wait(headers)
+        self.assertEqual(self.ask(headers, birth=other, retry=True).status_code, 402)  # not asked for without a "no"
+        self.assertTrue(self.verdict(headers, False))
+        self.assertTrue(self.verdict(headers, True))  # the first word counts
+        r = self.ask(headers, retry=True)
+        self.assertEqual((r.status_code, r.get_json()["error"]), (409, "same_birth"))
+        self.assertEqual(self.ask(headers, birth=other).status_code, 402)
+        self.add_pack(headers)
+        out = self.ask_and_wait(headers, birth=other, retry=True)
+        self.assertEqual((out["source"], out["retry"], out["remaining"], out["free_retry"]), ("free", True, 5, False))
+        self.assertNotIn("[future]", self.ai_calls[-1])
+        self.assertFalse(self.verdict(headers, False))
+        self.assertEqual(self.ask(headers, birth={**BIRTH, "tob": "12:10"}, retry=True).status_code, 402)
+
+    def test_a_failed_second_try_is_not_used_up(self):
+        headers = self.app_user()
+        self.answers(GOOD, RuntimeError("down"), GOOD)
+        self.ask_and_wait(headers)
+        self.verdict(headers, False)
+        other = {**BIRTH, "tob": "11:10"}
+        self.assertEqual(self.ask_and_wait(headers, birth=other, retry=True)["status"], "failed")
+        self.assertEqual(self.ask_and_wait(headers, birth=other, retry=True)["status"], "done")
+
+    def test_a_match_or_the_website_has_no_second_try(self):
+        headers = self.app_user()
+        self.answers(GOOD)
+        self.ask_and_wait(headers)
+        self.assertFalse(self.verdict(headers, True))
+        web = self.login("w" + self.email)
+        self.ask_and_wait(web)
+        self.assertEqual(self.http.post("/api/ask/verdict", headers=web, json={"matched": False}).status_code, 400)
+        self.assertEqual(self.ask(web, birth={**BIRTH, "tob": "11:10"}, retry=True).status_code, 402)
+
+    def test_app_answers_are_short_and_the_website_stays(self):
+        headers, web = self.app_user(), self.login("w" + self.email)
+        self.answers(GOOD)
+        for who in (headers, web):
+            self.ask_and_wait(who)
+            self.add_pack(who, 1)
+            self.ask_and_wait(who)
+        free, paid, web_free, web_paid = self.ai_calls
+        self.assertIn("15 to 25 words", free)
+        self.assertIn("25 to 50 words", paid)
+        self.assertIn("25 to 45 words", web_free)
+        self.assertIn("50 to 110 words", web_paid)
 
     def test_an_unused_question_ends(self):
         headers = self.app_user()
@@ -274,6 +349,18 @@ class AskTests(unittest.TestCase):
         with app.app_context():
             self.assertTrue(delete_account_data(resolve_firebase_identity(db.session.get(User, self.uid).firebase_uid)).user_deleted)
             self.assertIsNone(db.session.get(AskStreak, self.uid))
+
+    def test_account_deletion_keeps_only_that_the_free_answer_was_used(self):
+        from modules.auth.account_deletion_service import delete_account_data, resolve_firebase_identity
+        headers = self.app_user()
+        self.answers(GOOD)
+        self.ask_and_wait(headers)
+        with app.app_context():
+            row = lambda: AskFreeUse.query.filter_by(person_key=free_once.email_key(self.email)).one()
+            self.assertIsNotNone(row().birth_key)
+            delete_account_data(resolve_firebase_identity(db.session.get(User, self.uid).firebase_uid))
+            db.session.expire_all()
+            self.assertIsNone(row().birth_key)
 
     def test_two_streaks_running_and_the_phone_date(self):
         self.app_user()
@@ -524,6 +611,7 @@ class FunnelTests(unittest.TestCase):
         self.assertNotIn("busy", out["by_question"])
         self.assertEqual((out["by_source"]["instagram"]["view"], out["by_source"]["direct"]["view"]), (1, 1))
         self.assertEqual(out["by_language"]["en"]["view"], 1)
+        self.assertEqual(out["app"]["answers"], 0)
         self.assertEqual(list(out["by_day"]), [self.DAY])  # days are Indian days
         self.assertEqual(out["failures"], {"busy": 1})
         self.assertEqual([v["source"] for v in out["visits"]], ["direct", "instagram"])
