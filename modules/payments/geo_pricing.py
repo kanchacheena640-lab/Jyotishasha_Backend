@@ -26,6 +26,12 @@ USD_PRICE_BY_INR = {
     4999: 99,
 }
 
+# Products whose USD price is not the tier of their INR price.
+# Rs499 quick call = $12 (owner decision 2026-12-18), not the Rs499 report tier $19.
+USD_PRICE_BY_SLUG = {
+    "consultation_quick_call": 12,
+}
+
 
 def usd_checkout_enabled() -> bool:
     return os.getenv("USD_CHECKOUT_ENABLED", "").strip().lower() in ("1", "true", "yes", "on")
@@ -50,7 +56,7 @@ def resolve_charge(product, requested_currency) -> Tuple[str, int]:
         return INR, inr_minor
     if (getattr(product, "currency", INR) or INR) != INR:
         return INR, inr_minor
-    usd = usd_price_for_inr(product.price)
+    usd = USD_PRICE_BY_SLUG.get(getattr(product, "report_slug", None)) or usd_price_for_inr(product.price)
     if usd is None:
         return INR, inr_minor
     return USD, usd * 100
