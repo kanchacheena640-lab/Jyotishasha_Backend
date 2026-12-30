@@ -457,8 +457,8 @@ class PastFactsTests(unittest.TestCase):
     def test_the_free_questions_name_no_matter(self):
         # The same texts as FREE_QUESTIONS on the website and in the app.
         for q in ("मुझे अभी क्या परेशानी आ रही है?", "मेरे पिछले 2 महीने कैसे गए?", "मेरी ज़िंदगी का सबसे मुश्किल समय कब था?",
-                  "मेरे मन में अभी क्या चल रहा है?", "What trouble am I going through right now?",
-                  "How did my last 2 months go?", "When was the hardest time of my life?", "What is on my mind right now?"):
+                  "मेरे मन में अभी क्या चल रहा है?", "What's troubling me right now?",
+                  "How have my last 2 months been?", "When was the hardest time of my life?", "What's on my mind right now?"):
             self.assertEqual(asknow_desk.detect_topic(q), "general", q)
 
     def test_facts_of_other_tools_are_unchanged(self):
