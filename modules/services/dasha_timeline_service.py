@@ -99,7 +99,7 @@ def build_dasha_timeline_rows(user: AppUser) -> List[DashaTimelineRow]:
     here as the ONE place that logic lives now.
 
     Raises whatever full_kundali_api's own functions raise (malformed
-    dob/tob, swisseph errors, etc.) -- callers decide how to handle a
+    dob/tob, ephemeris errors, etc.) -- callers decide how to handle a
     failure (see sync_dasha_timeline_for_user below); this function
     itself never swallows an error into a fabricated empty result.
     """
@@ -146,7 +146,7 @@ def sync_dasha_timeline_for_user(user: AppUser) -> str:
         observably left with zero rows just because this function is
         mid-execution. Returns "generated".
       - Complete birth data, calculation FAILS (e.g. a transient
-        swisseph error, or structurally-present but unparseable dob/
+        ephemeris error, or structurally-present but unparseable dob/
         tob): U4A.2 CORRECTNESS FIX -- the existing timeline, if any,
         is NEVER touched. U4A.1's original version deleted the old
         timeline BEFORE attempting recalculation, which meant a
@@ -154,7 +154,7 @@ def sync_dasha_timeline_for_user(user: AppUser) -> str:
         perfectly valid timeline would permanently destroy it, having
         generated nothing to replace it. build_dasha_timeline_rows() is
         a pure function with no DB access (verified -- it only calls
-        swisseph-backed astrology functions), so it is called FIRST,
+        ephemeris-backed astrology functions), so it is called FIRST,
         entirely before any DB mutation is even staged; only a
         SUCCESSFUL result ever reaches the delete-then-insert step
         below. Returns "preserved_after_failure" -- deliberately not

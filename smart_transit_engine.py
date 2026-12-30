@@ -1,64 +1,32 @@
 # smart_transit_engine.py
 
-import swisseph as swe
 from datetime import datetime, timedelta
 import pytz
 
-from lahiri_mode import ensure_lahiri_mode
-
-swe.set_sid_mode(swe.SIDM_LAHIRI)
-# U4C.2B -- this import-time call alone is NOT sufficient (U4C.2A
-# proved swe.set_sid_mode() is thread-local); get_planet_position_on()
-# below -- the only function in this file that actually calls
-# swe.calc_ut()/swe.get_ayanamsa_ut() -- now calls ensure_lahiri_mode()
-# itself, immediately before use, so it is correct on any thread
-# regardless of whether this import has ever run on that thread.
+import jyotish_sky as sky
+from transit_engine import position_at
 
 RASHIS = [
     "Aries", "Taurus", "Gemini", "Cancer", "Leo", "Virgo",
     "Libra", "Scorpio", "Sagittarius", "Capricorn", "Aquarius", "Pisces"
 ]
 
-PLANET_IDS = {
-    "Sun": 0, "Moon": 1, "Mercury": 2, "Venus": 3,
-    "Mars": 4, "Jupiter": 5, "Saturn": 6,
-    "Rahu": swe.MEAN_NODE, "Ketu": "ketu"
-}
+PLANETS = (sky.SUN, sky.MOON, sky.MERCURY, sky.VENUS, sky.MARS, sky.JUPITER, sky.SATURN, sky.RAHU, "Ketu")
 
 def get_planet_position_on(date_str: str, planet_name: str) -> dict:
-    if planet_name not in PLANET_IDS:
+    if planet_name not in PLANETS:
         raise ValueError("Invalid planet name")
-
-    ensure_lahiri_mode()  # U4C.2B -- must be safe on a completely fresh thread; never assumes transit_engine ran first
 
     # Convert date to IST datetime
     dt = datetime.strptime(date_str, "%Y-%m-%d") if len(date_str) == 10 else datetime.strptime(date_str, "%Y-%m-%d %H:%M")
     dt_ist = pytz.timezone("Asia/Kolkata").localize(dt)
     dt_utc = dt_ist.astimezone(pytz.UTC)
-    jd = swe.julday(dt_utc.year, dt_utc.month, dt_utc.day, dt_utc.hour + dt_utc.minute / 60.0)
-
-    ayanamsa = swe.get_ayanamsa_ut(jd)
-
-    if planet_name == "Ketu":
-        rahu = swe.calc_ut(jd, swe.MEAN_NODE)[0][0]
-        lon = (rahu + 180) % 360
-        speed = -1  # Always retro
-    else:
-        pid = PLANET_IDS[planet_name]
-        res = swe.calc_ut(jd, pid)[0]
-        lon = res[0]
-        speed = res[3]
-
-    sidereal_lon = (lon - ayanamsa) % 360
-    rashi_index = int(sidereal_lon // 30)
-    degree = round(sidereal_lon % 30, 2)
+    jd = sky.julian_day(dt_utc.year, dt_utc.month, dt_utc.day, dt_utc.hour + dt_utc.minute / 60.0)
 
     return {
         "planet": planet_name,
         "date": date_str,
-        "rashi": RASHIS[rashi_index],
-        "degree": degree,
-        "motion": "Retrograde" if speed < 0 else "Direct"
+        **position_at(jd, planet_name),
     }
 
 # U4C.1 -- CONSOLIDATION. This file previously duplicated its own
@@ -79,12 +47,12 @@ from transit_engine import _get_rashi_transits as _canonical_rashi_transits
 from transit_engine import get_current_sign_residency as _canonical_current_residency
 
 def get_next_transits(planet_name: str, count: int = 12) -> list:
-    if planet_name not in PLANET_IDS:
+    if planet_name not in PLANETS:
         raise ValueError("Invalid planet")
     return _canonical_rashi_transits(planet_name, direction="forward", count=count)
 
 def get_prev_transits(planet_name: str, count: int = 12) -> list:
-    if planet_name not in PLANET_IDS:
+    if planet_name not in PLANETS:
         raise ValueError("Invalid planet")
     return _canonical_rashi_transits(planet_name, direction="backward", count=count)
 
@@ -94,7 +62,7 @@ def get_prev_transits(planet_name: str, count: int = 12) -> list:
 # forwarder so services/sadhesati_report_generator.py can keep importing
 # everything it needs from this one module, exactly as before.
 def get_current_sign_residency(planet_name: str, as_of=None) -> dict:
-    if planet_name not in PLANET_IDS:
+    if planet_name not in PLANETS:
         raise ValueError("Invalid planet")
     return _canonical_current_residency(planet_name, as_of=as_of)
 

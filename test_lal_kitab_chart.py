@@ -1,5 +1,5 @@
 """POST /api/lal-kitab/chart: drishti/soya rules, validation, rate limit, privacy, cache, size,
-and a real-ephemeris golden check (skipped if pyswisseph is not installed).
+and a real-ephemeris golden check.
 Run: python -m pytest -q test_lal_kitab_chart.py
 """
 import io
@@ -261,9 +261,8 @@ class PrivacyTest(Base):
             self.assertNotIn(s, blob)                      # ...but never the birth data
 
 
-@unittest.skipUnless(__import__("importlib").util.find_spec("swisseph"), "pyswisseph not installed")
 class RealEphemerisGoldenTest(Base):
-    """Real Swiss Ephemeris, no mocks (needs timezonefinder + pytz as in production)."""
+    """Real positions, no mocks (needs timezonefinder + pytz as in production)."""
 
     def test_independence_chart_1947(self):
         # 15-08-1947 00:00 IST, New Delhi: Sun, Moon and Saturn are all in sidereal Cancer.

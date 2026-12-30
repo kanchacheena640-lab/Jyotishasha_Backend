@@ -104,10 +104,10 @@ check("dates deep inside Kharmas (2026-03-25, 2026-12-30, 2027-01-05, 2027-03-30
       all(x["kharmas"]["overlap"] == "full" and x["kharmas"]["day_window"]["basis"] == "sunrise_to_sunrise"
           for x in ann if x["date"] in ("2026-03-25", "2026-12-30", "2027-01-05", "2027-03-30")))
 m14 = [x for x in ann if x["date"] == "2026-03-14"][0]["kharmas"]
-check("Hindu day vs civil date are distinct: 14 Mar 2026's Hindu day contains the 15 Mar 01:03 ingress",
+check("Hindu day vs civil date are distinct: 14 Mar 2026's Hindu day contains the 15 Mar 01:02 ingress",
       m14["day_window"]["civil_date"] == "2026-03-14" and m14["boundary"]["ingress_civil_date"] == "2026-03-15"
       and m14["day_window"]["start"].startswith("2026-03-14T") and m14["day_window"]["end"].startswith("2026-03-15T")
-      and "Hindu day of 14 Mar 2026" in m14["advisory"] and "15 Mar 2026, 1:03 AM" in m14["advisory"], m14)
+      and "Hindu day of 14 Mar 2026" in m14["advisory"] and "15 Mar 2026, 1:02 AM" in m14["advisory"], m14)
 
 print("\n[3] Levels, badge label, advisory wording")
 p = [x for x in ann if x["date"] == "2026-12-30"][0]["kharmas"]

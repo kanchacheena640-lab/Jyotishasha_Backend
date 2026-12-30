@@ -162,7 +162,7 @@ def main():
         line for line in classifier_module_source.splitlines()
         if line.startswith("import ") or line.startswith("from ")
     )
-    check("sadhesati_classifier.py's import lines never mention swisseph", "swisseph" not in import_lines)
+    check("sadhesati_classifier.py's import lines never mention jyotish_sky", "jyotish_sky" not in import_lines)
     check("sadhesati_classifier.py's import lines never mention smart_transit_engine", "smart_transit_engine" not in import_lines)
     check("sadhesati_classifier.py's import lines never mention transit_engine", "transit_engine" not in import_lines)
     check("sadhesati_classifier.py's import lines never mention full_kundali_api", "full_kundali_api" not in import_lines)

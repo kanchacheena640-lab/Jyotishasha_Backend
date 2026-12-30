@@ -11,10 +11,8 @@ Mirrors services/current_saturn_resolver.py's own minimal-abstraction
 pattern exactly (one function, one small frozen result shape, no
 caching, no new API surface) -- but deliberately calls transit_engine,
 not smart_transit_engine, per U4C.3's explicit instruction ("Canonical
-current positions: get_current_positions()"). transit_engine.py already
-establishes SIDM_LAHIRI on the calling thread immediately before every
-Swiss Ephemeris call it makes (U4C.2B) -- this module adds no new
-ephemeris call of its own and never touches swisseph directly.
+current positions: get_current_positions()"). This module adds no new
+ephemeris call of its own and never touches jyotish_sky directly.
 
 ==================================================================
 CONSISTENCY NOTE (U4C.3 Section 16 -- documented, not fixed)

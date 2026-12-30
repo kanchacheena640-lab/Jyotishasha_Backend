@@ -1,8 +1,6 @@
 from datetime import datetime, timedelta
-import swisseph as swe
+import jyotish_sky as sky
 from services.panchang_engine import _to_ut_julday, calculate_panchang
-
-FLAGS = swe.FLG_SIDEREAL | swe.FLG_SWIEPH
 
 RASHI_NAMES_EN = [
     "Aries", "Taurus", "Gemini", "Cancer",
@@ -23,7 +21,7 @@ RASHI_NAMES_HI = [
 
 def _get_sun_longitude(dt_ist):
     jd_ut = _to_ut_julday(dt_ist)
-    return swe.calc_ut(jd_ut, swe.SUN, FLAGS)[0][0] % 360
+    return sky.sidereal_longitude(jd_ut, sky.SUN)
 
 
 def _get_sun_sign_index(dt_ist):

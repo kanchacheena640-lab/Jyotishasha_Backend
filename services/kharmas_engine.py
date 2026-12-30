@@ -52,20 +52,13 @@ Resolution vs accuracy (two different things)
 * Numerical search resolution: the Sankranti engine's bisection stops when the
   bracket is <= 1 second, so the returned instant is within 1 s of where THIS
   model crosses the boundary.
-* Ephemeris accuracy: the repository ships no Swiss Ephemeris data files, so
-  Swiss Ephemeris silently uses its built-in Moshier ephemeris (the returned
-  calculation flags carry FLG_MOSEPH; reported per response). Measured against
-  the DE441-based sepl_18.se1 file for 40 Kharmas boundaries 1900-2100, the
-  ingress instants differed by at most 2.0 s.
+* Ephemeris accuracy: positions come from jyotish_sky.py (Astronomy Engine);
+  the name is reported per response. The Sun is within about 2 arc seconds,
+  so an ingress instant is within about one minute.
 * Convention: published Panchangs can place the same Sankranti several minutes
   apart. Against Drik Panchang (New Delhi) the existing engine is 2-7 minutes
   earlier for 2025-2028; the cause has not been established. The ayanamsha
-  (Swiss Ephemeris SIDM_LAHIRI) is intentionally unchanged here.
-
-Ayanamsha / thread safety
--------------------------
-Swiss Ephemeris sidereal mode is THREAD-LOCAL (see lahiri_mode.py). Every
-public function calls ensure_lahiri_mode() on the calling thread first.
+  is intentionally unchanged here.
 
 Caching and cost
 ----------------
@@ -81,12 +74,8 @@ from datetime import date, datetime, timedelta, timezone
 from functools import lru_cache
 from zoneinfo import ZoneInfo
 
-import swisseph as swe
-
-from lahiri_mode import ensure_lahiri_mode
-from services.panchang_engine import _to_ut_julday
+from jyotish_sky import EPHEMERIS_NAME
 from services.sankranti_engine import (
-    FLAGS as SANKRANTI_FLAGS,
     RASHI_NAMES_EN,
     RASHI_NAMES_HI,
     _calculate_punya_kaal,
@@ -133,34 +122,12 @@ class KharmasInputError(ValueError):
 
 
 # ----------------------------------------------------------------------------
-# Ephemeris actually used (from the calculation's own return flags)
-# ----------------------------------------------------------------------------
-
-def _ephemeris_label(retflags):
-    if retflags & swe.FLG_MOSEPH:
-        return "moshier_builtin"
-    if retflags & swe.FLG_JPLEPH:
-        return "jpl_files"
-    if retflags & swe.FLG_SWIEPH:
-        return "swiss_ephemeris_files"
-    return "unknown"
-
-
-def _ephemeris_at(dt_ist_naive):
-    """The ephemeris Swiss Ephemeris actually used for the Sankranti engine's
-    own Sun call (same flags, same instant)."""
-    _pos, retflags = swe.calc_ut(_to_ut_julday(dt_ist_naive), swe.SUN, SANKRANTI_FLAGS)
-    return _ephemeris_label(retflags)
-
-
-# ----------------------------------------------------------------------------
 # Yearly calculations (cached, time-independent)
 # ----------------------------------------------------------------------------
 
 def _scan_ingresses(start_day, end_day):
     """Sun ingresses whose IST calendar day is in [start_day, end_day], as
     (naive IST datetime, sign index entered). Uses the existing engine."""
-    ensure_lahiri_mode()
     found = []
     d = start_day
     while d <= end_day:
@@ -176,11 +143,10 @@ def _periods_starting_in(year):
     """((kind, start, start_sign, end, end_sign), ...) for the periods whose
     START ingress is in IST calendar year `year`, plus the ephemeris labels
     observed at those ingress instants. start/end are aware IST datetimes."""
-    ensure_lahiri_mode()
     # Scan the year plus 45 days: a Dhanu period starting in December always
     # ends by mid-January (a sign lasts at most ~31.5 days); asserted below.
     ingresses = _scan_ingresses(date(year, 1, 1), date(year + 1, 2, 14))
-    periods, ephemerides = [], set()
+    periods = []
     for i, (dt, sign) in enumerate(ingresses):
         if dt.year != year or sign not in START_SIGN_TO_KIND:
             continue
@@ -188,12 +154,10 @@ def _periods_starting_in(year):
         nxt = ingresses[i + 1] if i + 1 < len(ingresses) else None
         if nxt is None or nxt[1] != KINDS[kind][1]:
             raise RuntimeError(f"Could not find the {kind} Kharmas end ingress after {dt.isoformat()}")
-        ephemerides.add(_ephemeris_at(dt))
-        ephemerides.add(_ephemeris_at(nxt[0]))
         periods.append((kind, dt.replace(tzinfo=IST), sign, nxt[0].replace(tzinfo=IST), nxt[1]))
     if sorted(p[0] for p in periods) != ["dhanu", "meena"]:
         raise RuntimeError(f"Expected one Dhanu and one Meena Kharmas starting in {year}, got {[p[0] for p in periods]}")
-    return tuple(periods), tuple(sorted(ephemerides))
+    return tuple(periods), (EPHEMERIS_NAME,)
 
 
 def _round_coord(value):
@@ -218,7 +182,6 @@ def observance_supported(lat, lon):
 @lru_cache(maxsize=256)
 def _observance_date(ingress_iso, lat, lon):
     """Sankranti observance (civil) date via the existing Punya Kaal rule."""
-    ensure_lahiri_mode()
     ingress_naive = datetime.fromisoformat(ingress_iso).astimezone(IST).replace(tzinfo=None)
     try:
         punya_start, _punya_end = _calculate_punya_kaal(ingress_naive, lat, lon)
@@ -327,7 +290,6 @@ def _period_dict(p, at, lat, lon, language):
 def get_kharmas_periods(year, language="en", latitude=None, longitude=None, at=None):
     """Both Kharmas periods that START in `year`; each `status` is relative to
     `at` (default now). `year` and `at` are independent."""
-    ensure_lahiri_mode()
     _validate_year(year)
     language, lat, lon = _normalise(language, latitude, longitude)
     at = _as_ist(at)
@@ -341,7 +303,6 @@ def get_kharmas_status(at=None, language="en", latitude=None, longitude=None):
     current is None when `at` is outside Kharmas; previous is the most recent
     completed period; upcoming is the next period that has not started.
     ``ephemeris`` lists the ephemerides observed for the periods consulted."""
-    ensure_lahiri_mode()
     language, lat, lon = _normalise(language, latitude, longitude)
     at = _as_ist(at)
 
@@ -375,16 +336,13 @@ def get_kharmas_status(at=None, language="en", latitude=None, longitude=None):
 
 def ephemeris_for_year(year):
     """Ephemerides observed for the periods starting in `year`."""
-    ensure_lahiri_mode()
     _validate_year(year)
     return list(_periods_starting_in(year)[1])
 
 
 def ephemeris_in_use():
-    """Diagnostic: what Swiss Ephemeris uses right now for the Sankranti
-    engine's flags (probe at J2000)."""
-    ensure_lahiri_mode()
-    return _ephemeris_at(datetime(2000, 1, 1, 17, 30))
+    """Name of the ephemeris behind every calculation here."""
+    return EPHEMERIS_NAME
 
 
 def get_kharmas_intervals(start, end):
@@ -393,7 +351,6 @@ def get_kharmas_intervals(start, end):
     {id, kind, start, end, start_sign, end_sign}. No status, no observance
     dates, no location -- the cheap building block for annotations. Naive
     inputs are interpreted as IST. Uses the cached yearly calculation."""
-    ensure_lahiri_mode()
     if start.tzinfo is None:
         start = start.replace(tzinfo=IST)
     if end.tzinfo is None:

@@ -27,30 +27,16 @@ def calculate_planet_positions(dob, tob, lat, lon):
     # may legitimately differ from dob's calendar date (UTC rollover)
     # for many foreign birthplaces. lat/lon are used here ONLY to
     # resolve the historical birth timezone; they are passed to
-    # swe.houses() below UNCHANGED for the Ascendant/house calculation
+    # sky.tropical_ascendant() below UNCHANGED for the Ascendant calculation
     # -- timezone correction changes the astronomical instant, never
     # the customer's own birth coordinates.
     utc_time = resolve_birth_utc_datetime(dob, tob, lat, lon)
 
-    jd_ut = swe.julday(utc_time.year, utc_time.month, utc_time.day,
+    jd_ut = sky.julian_day(utc_time.year, utc_time.month, utc_time.day,
                        utc_time.hour + utc_time.minute / 60.0)
 
-    # U4C.2B -- was a raw swe.set_sid_mode(swe.SIDM_LAHIRI) call;
-    # switched to the shared ensure_lahiri_mode() helper for
-    # consistency with every other guarded calculation entry point in
-    # the codebase. Behavior is byte-for-byte identical -- this was
-    # already the correct, self-contained, call-time pattern (U4A.1);
-    # U4C.2A additionally proved the underlying mechanism is per-
-    # THREAD, not merely process-global-via-import-order as originally
-    # documented, which is exactly why this call-time guard (rather
-    # than relying on any import having already run) was already the
-    # right fix and remains unchanged here.
-    ensure_lahiri_mode()
-    FLAGS = swe.FLG_SIDEREAL | swe.FLG_SWIEPH
-
-    cusps, ascmc = swe.houses(jd_ut, float(lat), float(lon), b'P')
-    tropical_lagna = ascmc[0]
-    ayanamsa = swe.get_ayanamsa(jd_ut)
+    tropical_lagna = sky.tropical_ascendant(jd_ut, float(lat), float(lon))
+    ayanamsa = sky.ayanamsa(jd_ut)
     asc_deg = (tropical_lagna - ayanamsa) % 360
     asc_sign_index = int(asc_deg // 30)
     asc_sign = SIGNS[asc_sign_index]
@@ -58,25 +44,14 @@ def calculate_planet_positions(dob, tob, lat, lon):
 
     house_map = {(asc_sign_index + i) % 12: i + 1 for i in range(12)}
 
-    planets = {
-        'Sun': swe.SUN,
-        'Moon': swe.MOON,
-        'Mercury': swe.MERCURY,
-        'Venus': swe.VENUS,
-        'Mars': swe.MARS,
-        'Jupiter': swe.JUPITER,
-        'Saturn': swe.SATURN,
-        'Rahu': swe.MEAN_NODE,
-        'Ketu': 'South_Node'
-    }
+    planets = (sky.SUN, sky.MOON, sky.MERCURY, sky.VENUS, sky.MARS, sky.JUPITER, sky.SATURN, sky.RAHU, 'Ketu')
 
     planet_data = []
-    for name, planet in planets.items():
-        if planet == 'South_Node':
-            rahu = swe.calc(jd_ut, swe.MEAN_NODE, FLAGS)[0][0]
-            degree = (rahu + 180) % 360
+    for name in planets:
+        if name == 'Ketu':
+            degree = (sky.sidereal_longitude(jd_ut, sky.RAHU) + 180) % 360
         else:
-            degree = swe.calc(jd_ut, planet, FLAGS)[0][0]
+            degree = sky.sidereal_longitude(jd_ut, name)
         sign_index = int(degree // 30)
         nakshatra, pada = get_nakshatra_pada(degree)
 

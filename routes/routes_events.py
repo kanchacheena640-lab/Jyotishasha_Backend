@@ -489,7 +489,7 @@ def api_kharmas():
                                                          _round_coord_for_meta(lon, DEFAULT_LONGITUDE)),
             "observance_supported_region": {"latitude": list(OBSERVANCE_LAT_RANGE), "longitude": list(OBSERVANCE_LON_RANGE),
                                             "note": "outside this region observance_date is null (IST-based sunrise model)"},
-            "ayanamsa": "Lahiri (Swiss Ephemeris SIDM_LAHIRI)",
+            "ayanamsa": "Lahiri (Chitrapaksha)",
             "ephemeris": sorted(ephemeris),
             "search_resolution_seconds": SEARCH_RESOLUTION_SECONDS,
             "accuracy_note": "Search resolution is 1 s. Ephemeris differences are ~2 s. Published Panchangs "

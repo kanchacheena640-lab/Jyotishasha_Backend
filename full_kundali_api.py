@@ -1,7 +1,6 @@
 from flask import Flask, request, jsonify
-import swisseph as swe
+import jyotish_sky as sky
 from datetime import datetime, timedelta
-from lahiri_mode import ensure_lahiri_mode
 # T3 -- canonical birthplace-local -> UTC conversion (Foreign Birth
 # Timezone Correctness project). Replaces the hardcoded IST (-05:30)
 # assumption previously used directly in this file. See
@@ -109,33 +108,17 @@ def calculate_planet_positions(dob, tob, lat, lon):
     # may legitimately differ from dob's calendar date (UTC rollover)
     # for many foreign birthplaces. lat/lon are used here ONLY to
     # resolve the historical birth timezone; they are passed to
-    # swe.houses() below UNCHANGED for the Ascendant/house calculation
+    # sky.tropical_ascendant() below UNCHANGED
     # -- timezone correction changes the astronomical instant, never
     # the customer's own birth coordinates.
     utc_time = resolve_birth_utc_datetime(dob, tob, lat, lon)
 
-    jd_ut = swe.julday(utc_time.year, utc_time.month, utc_time.day,
+    jd_ut = sky.julian_day(utc_time.year, utc_time.month, utc_time.day,
                        utc_time.hour + utc_time.minute / 60.0)
 
-    # U4C.2B -- was a raw swe.set_sid_mode(swe.SIDM_LAHIRI) call;
-    # switched to the shared ensure_lahiri_mode() helper for
-    # consistency with every other guarded calculation entry point in
-    # the codebase. Behavior is byte-for-byte identical -- this was
-    # already the correct, self-contained, call-time pattern (U4A.1);
-    # U4C.2A additionally proved the underlying mechanism is per-
-    # THREAD, not merely process-global-via-import-order as originally
-    # documented, which is exactly why this call-time guard (rather
-    # than relying on any import having already run) was already the
-    # right fix and remains unchanged here.
-    ensure_lahiri_mode()
-    FLAGS = swe.FLG_SIDEREAL | swe.FLG_SWIEPH | swe.FLG_SPEED
-
-    cusps, ascmc = swe.houses(jd_ut, float(lat), float(lon), b'P')
-    tropical_lagna = ascmc[0]
-    # BC-1 -- jd_ut is Universal Time, so the *_ut variants are the
-    # correct calls (get_ayanamsa/calc expect Ephemeris Time; using them
-    # with a UT Julian day put the Moon up to ~35" off).
-    ayanamsa = swe.get_ayanamsa_ut(jd_ut)
+    # jd_ut is Universal Time; jyotish_sky turns it into Terrestrial Time itself.
+    tropical_lagna = sky.tropical_ascendant(jd_ut, float(lat), float(lon))
+    ayanamsa = sky.ayanamsa(jd_ut)
     asc_deg = (tropical_lagna - ayanamsa) % 360
     asc_sign_index = int(asc_deg // 30)
     asc_sign = SIGNS[asc_sign_index]
@@ -143,37 +126,21 @@ def calculate_planet_positions(dob, tob, lat, lon):
 
     house_map = {(asc_sign_index + i) % 12: i + 1 for i in range(12)}
 
-    planets = {
-        'Sun': swe.SUN,
-        'Moon': swe.MOON,
-        'Mercury': swe.MERCURY,
-        'Venus': swe.VENUS,
-        'Mars': swe.MARS,
-        'Jupiter': swe.JUPITER,
-        'Saturn': swe.SATURN,
-        'Rahu': swe.MEAN_NODE,
-        'Ketu': 'South_Node'
-    }
+    planets = (sky.SUN, sky.MOON, sky.MERCURY, sky.VENUS, sky.MARS, sky.JUPITER, sky.SATURN, sky.RAHU, 'Ketu')
 
     planet_data = []
-    sun_long = swe.calc_ut(jd_ut, swe.SUN, FLAGS)[0][0]
-    for name, planet in planets.items():
-        if planet == 'South_Node':
-            rahu = swe.calc_ut(jd_ut, swe.MEAN_NODE, FLAGS)[0][0]
-            degree = (rahu + 180) % 360
-            speed = None
+    sun_long = sky.sidereal_longitude(jd_ut, sky.SUN)
+    for name in planets:
+        if name == 'Ketu':
+            degree = (sky.sidereal_longitude(jd_ut, sky.RAHU) + 180) % 360
         else:
-            xx = swe.calc_ut(jd_ut, planet, FLAGS)[0]
-            degree, speed = xx[0], xx[3]
+            degree = sky.sidereal_longitude(jd_ut, name)
         sign_index = int(degree // 30)
         nakshatra, pada = get_nakshatra_pada(degree)
         # BC-1 -- additive retrograde/combust flags. Rahu/Ketu are always
         # retrograde by convention and are never combust, so they get
         # None (UI shows nothing for them).
-        if name in ('Rahu', 'Ketu') or speed is None:
-            retrograde = None
-        else:
-            retrograde = speed < 0
+        retrograde = None if name in ('Rahu', 'Ketu') else sky.is_retrograde(jd_ut, name)
         combust = is_combust(name, degree, sun_long, bool(retrograde))
 
         planet_data.append({
@@ -287,46 +254,21 @@ def calculate_shadbala_for_planets(planets):
     return shadbala_data
 
 def get_moon_longitude_lahiri(dob, tob, lat, lon):
-    # U4A.1 -- explicit, self-contained Lahiri enforcement. This function
-    # previously relied entirely on swisseph's process-global sidereal
-    # mode already being SIDM_LAHIRI as a SIDE EFFECT of some other
-    # module having called swe.set_sid_mode() earlier in the same
-    # process (in practice, services/sadhesati_report_generator.py's
-    # own top-level import of smart_transit_engine.py, which sets
-    # SIDM_LAHIRI at import time -- three modules removed from this
-    # function and never guaranteed by anything this function itself
-    # does). U4A.0's audit proved this was harmless today only because
-    # every real call path happens to trigger that import chain first,
-    # not because this function was actually self-contained. Explicitly
-    # setting it here -- exactly the same call
-    # calculate_planet_positions() already makes for the same reason --
-    # removes that fragile, undocumented dependency with zero change to
-    # the Moon-longitude math itself (verified identical output before/
-    # after this fix; see test_dasha_lahiri_self_containment.py).
-    #
-    # U4C.2B -- U4C.2A proved the real mechanism is stronger than
-    # "process-global via import order": swe.set_sid_mode() is per-
-    # THREAD. This call-time guard was already the right shape for
-    # that (it re-establishes the mode on WHATEVER thread is actually
-    # executing, every call) -- only the helper it calls changed, to
-    # the shared ensure_lahiri_mode(), for consistency with every other
-    # guarded entry point. Behavior is byte-for-byte identical.
-    ensure_lahiri_mode()
     # T3 -- same canonical birthplace-local -> UTC conversion as
     # calculate_planet_positions() above (the single shared resolver,
     # never a second independent timezone implementation). utc_dt is
     # timezone-aware (tzinfo=UTC); Julian Day is built from its own
     # UTC calendar fields, correctly handling UTC date rollover.
     utc_dt = resolve_birth_utc_datetime(dob, tob, lat, lon)
-    jd_ut = swe.julday(utc_dt.year, utc_dt.month, utc_dt.day,
+    jd_ut = sky.julian_day(utc_dt.year, utc_dt.month, utc_dt.day,
                        utc_dt.hour + utc_dt.minute / 60.0)
     # BC-1 -- same sidereal call as calculate_planet_positions(), so the
     # Moon used for Vimshottari dasha is exactly the Moon shown in the
     # planet table. The old tropical-minus-ayanamsa path differed by
     # ~49" (nutation), shifting every dasha date by ~3-4 days versus
     # standard Lahiri software.
-    moon_long = swe.calc_ut(jd_ut, swe.MOON, swe.FLG_SIDEREAL | swe.FLG_SWIEPH)[0][0]
-    return moon_long % 360
+    moon_long = sky.sidereal_longitude(jd_ut, sky.MOON)
+    return moon_long
 
 def calculate_antardashas(maha_lord, maha_start, maha_years):
     antardashas = []

@@ -28,7 +28,7 @@ import summary_blocks as SB  # noqa: E402
 from modules.love.mangal_dosh_comparator import compare_mangal_dosh  # noqa: E402
 from modules.services.static_astrology_extractor import extract_static_dosh  # noqa: E402
 from services import mangalik_dosh_logic as MD  # noqa: E402
-from test_mangal_dosh_p0 import REAL_SWE, _StandInSwe  # noqa: E402
+from test_mangal_dosh_p0 import REAL_SKY, _StandInSky  # noqa: E402
 
 ARIES, TAURUS, GEMINI, CANCER, LEO, VIRGO, LIBRA, SCORPIO, SAG, CAP, AQUARIUS, PISCES = range(12)
 
@@ -39,9 +39,9 @@ def _lon(sign):
 
 def chart_planets(asc, moon, mars, jupiter, venus=TAURUS, mercury=TAURUS, sun=TAURUS, saturn=TAURUS, rahu=TAURUS):
     """Every body placed explicitly (15 deg into its sign); the exact planet list the engine receives."""
-    FK.swe = _StandInSwe({"ASC": _lon(asc), REAL_SWE.MOON: _lon(moon), REAL_SWE.MARS: _lon(mars), REAL_SWE.JUPITER: _lon(jupiter),
-                          REAL_SWE.VENUS: _lon(venus), REAL_SWE.MERCURY: _lon(mercury), REAL_SWE.SUN: _lon(sun),
-                          REAL_SWE.SATURN: _lon(saturn), REAL_SWE.MEAN_NODE: _lon(rahu)})
+    FK.sky = _StandInSky({"ASC": _lon(asc), REAL_SKY.MOON: _lon(moon), REAL_SKY.MARS: _lon(mars), REAL_SKY.JUPITER: _lon(jupiter),
+                          REAL_SKY.VENUS: _lon(venus), REAL_SKY.MERCURY: _lon(mercury), REAL_SKY.SUN: _lon(sun),
+                          REAL_SKY.SATURN: _lon(saturn), REAL_SKY.RAHU: _lon(rahu)})
     try:
         planets = FK.calculate_planet_positions("1990-06-15", "12:00", 28.6139, 77.2090)
         drishti = FK.calculate_drishti_for_planets(planets)  # same enrichment calculate_full_kundali() applies
@@ -50,20 +50,20 @@ def chart_planets(asc, moon, mars, jupiter, venus=TAURUS, mercury=TAURUS, sun=TA
             p["aspected_by"] = drishti[p["name"]]["aspected_by"]
         return planets
     finally:
-        FK.swe = REAL_SWE
+        FK.sky = REAL_SKY
 
 
 def full_kundali(language="en", **pos):
     defaults = dict(venus=TAURUS, mercury=TAURUS, sun=TAURUS, saturn=TAURUS, rahu=TAURUS)
     defaults.update(pos)
-    FK.swe = _StandInSwe({"ASC": _lon(defaults["asc"]), REAL_SWE.MOON: _lon(defaults["moon"]), REAL_SWE.MARS: _lon(defaults["mars"]),
-                          REAL_SWE.JUPITER: _lon(defaults["jupiter"]), REAL_SWE.VENUS: _lon(defaults["venus"]),
-                          REAL_SWE.MERCURY: _lon(defaults["mercury"]), REAL_SWE.SUN: _lon(defaults["sun"]),
-                          REAL_SWE.SATURN: _lon(defaults["saturn"]), REAL_SWE.MEAN_NODE: _lon(defaults["rahu"])})
+    FK.sky = _StandInSky({"ASC": _lon(defaults["asc"]), REAL_SKY.MOON: _lon(defaults["moon"]), REAL_SKY.MARS: _lon(defaults["mars"]),
+                          REAL_SKY.JUPITER: _lon(defaults["jupiter"]), REAL_SKY.VENUS: _lon(defaults["venus"]),
+                          REAL_SKY.MERCURY: _lon(defaults["mercury"]), REAL_SKY.SUN: _lon(defaults["sun"]),
+                          REAL_SKY.SATURN: _lon(defaults["saturn"]), REAL_SKY.RAHU: _lon(defaults["rahu"])})
     try:
         return FK.calculate_full_kundali("SYNTHETIC Cancellation", "1990-06-15", "12:00", 28.6139, 77.2090, language=language)
     finally:
-        FK.swe = REAL_SWE
+        FK.sky = REAL_SKY
 
 
 def mangal(**pos):

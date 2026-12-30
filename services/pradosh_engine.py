@@ -61,9 +61,7 @@ Caching (time-independent data only)
 "today"/"next" depend on the reference date and are recomputed per call from
 the cached calendars (never cached themselves).
 
-Swiss Ephemeris sidereal mode is thread-local (lahiri_mode.py): every public
-function calls ensure_lahiri_mode() on the calling thread. Returned structures
-are fresh copies; cached values are never handed out for mutation.
+Returned structures are fresh copies; cached values are never handed out for mutation.
 """
 
 import copy
@@ -72,7 +70,6 @@ from datetime import date, datetime, timedelta, timezone
 from functools import lru_cache
 from zoneinfo import ZoneInfo
 
-from lahiri_mode import ensure_lahiri_mode
 from services.astro_core import _tithi_number_at, sidereal_longitudes
 from services.place_time import place_tz, to_place
 from services.sun_calc import calculate_sunrise_sunset
@@ -391,7 +388,6 @@ def _calendar_cached(year, lat, lon):
 def get_pradosh_calendar(year, latitude=None, longitude=None):
     """All Pradosh records anchored in IST calendar `year` (resolved by date,
     unresolved by the day their Trayodashi ends). Fresh copies."""
-    ensure_lahiri_mode()
     validate_year(year)
     lat, lon = normalise_location(latitude, longitude)
     return copy.deepcopy(list(_calendar(year, lat, lon)))
@@ -401,7 +397,6 @@ def get_pradosh_today_next(on_date=None, latitude=None, longitude=None):
     """Dynamic view for IST date `on_date` (default: IST today): the resolved
     Pradosh on that date (or None), the next resolved one after it, and any
     unresolved Trayodashi between them. Built from cached calendars; never cached."""
-    ensure_lahiri_mode()
     if on_date is None:
         on_date = ist_today()
     if not isinstance(on_date, date) or isinstance(on_date, datetime):

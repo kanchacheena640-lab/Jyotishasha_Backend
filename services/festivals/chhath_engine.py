@@ -534,7 +534,7 @@ def calculate_chhath(year, city=None, latitude=None, longitude=None, language=No
             "offsets": {"nahay_khay": -2, "kharna": -1, "sandhya_arghya": 0, "usha_arghya": 1},
             "rule_id": PRIMARY_RULE_ID,
             "rule_version": RULE_VERSION,
-            "calculation_basis": "astronomical: Lahiri sidereal tithi (Swiss Ephemeris) "
+            "calculation_basis": "astronomical: Lahiri sidereal tithi "
                                  "at Astral sunrise, IST",
             "reference_location": {"city": ref["city"], "name_en": ref["name_en"],
                                    "lat": ref["lat"], "lon": ref["lon"]},
