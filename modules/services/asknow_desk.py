@@ -26,8 +26,11 @@ def enabled() -> bool:
 
 
 def facts_for(birth: dict, question: str, past_only: bool = False) -> dict:
+    topic = detect_topic(question)
+    if past_only and topic == "general":
+        topic = "present"
     facts = build_facts({"dob": birth["dob"], "tob": str(birth["tob"])[:5], "lat": birth["lat"], "lng": birth["lng"]},
-                        detect_topic(question), long_past=past_only)
+                        topic, long_past=past_only)
     if past_only:
         # What is not in the facts cannot slip into the answer.
         dasha, transits = facts["dasha"], facts["transits"]
@@ -79,27 +82,31 @@ def build_app_prompt(facts: dict, question: str, categories: list) -> str:
 
 
 def build_now_prompt(facts: dict, question: str, categories: list) -> str:
-    """The free question: what is going on in the person's life now and since when, so they can check it themselves."""
+    """The free question: what the chart alone tells about the person's life until today, so they can check it themselves."""
     return "\n".join([
         "You are a senior Vedic (Parashari) astrologer. A person has asked you one question and reads your answer on a "
-        "phone. They have told you nothing else. They want to see their own present life in your words: what the trouble is "
-        "now, since when, and what the biggest challenge is.",
+        "phone. They have told you nothing else, and they want to see if the chart alone can tell them about their own life.",
         "",
         "METHOD (work through it silently, do not describe it)",
         *_method(facts),
         "- Read the running mahadasha, antardasha and pratyantar, and the present stays of Saturn, Jupiter, Rahu, Ketu and "
         "Mars from lagna and Moon, against the birth chart. Rank the areas of life under pressure (work, money, marriage or "
         "love, family, home, health, mind, legal matters) and find the period in which each trouble really began.",
+        "- For the last few months, go through every pratyantar and every sign change of these months. For the hardest time of "
+        "life, go through all finished and running antardashas since the person grew up, together with the stays of Saturn, "
+        "Rahu, Ketu and Jupiter.",
         "",
-        "ANSWER: two parts only",
-        "1. say_to_client: if they ask about their life in general, the first sentence names the biggest challenge of this "
-        "time and since when it is there. Then how it shows in daily life, then one or two other areas under pressure, each "
-        "with what the trouble is and since when, and in a few words what is holding them up or going well. If they ask about "
-        "one matter, tell how that matter stands now, since when and why. If they ask why or when something happened in "
-        "earlier years, answer that. 80 to 130 words. Speak to them directly. No greeting, praise, advice, astrology terms or "
-        "repetition.",
-        "2. planetary_reason: the one to three placements, dasha periods or transits that cause it. 1 to 3 short "
-        "sentences.",
+        "ANSWER: three parts",
+        "1. say_to_client: one or two sentences that answer the question itself. Trouble now: the biggest trouble, named "
+        "plainly, and since when. Last months: how they went on the whole and what weighed most. Hardest time: when it was. "
+        "What is on their mind: the one matter that will not leave them.",
+        "2. points: two or three, the strongest first (only one if the chart shows only one). area is one to three words: the "
+        "matter in it (work, money, marriage, family, health, mind...). what is 25 to 45 words: what exactly went or goes "
+        "wrong (for the last months also what went well), how the person notices it in daily life, since when or from when to "
+        "when, and the reason behind it in plain words. If they ask about one matter, every point is about that matter.",
+        "3. planetary_reason: the placements, dasha periods or transits behind these points, in the same order. 2 to 4 "
+        "short sentences.",
+        "Speak to them directly. No greeting, praise, advice or repetition, and no astrology terms in the first two parts.",
         "",
         "RULES",
         *SAFETY,
@@ -122,11 +129,12 @@ def build_now_prompt(facts: dict, question: str, categories: list) -> str:
         "",
         f"QUESTION: {question}",
         "",
-        "Write both parts in the language and script of the question, in simple spoken words. Hindi typed in Roman "
+        "Write every part in the language and script of the question, in simple spoken words. Hindi typed in Roman "
         "letters gets an answer in Roman letters.",
         "concern_category is the problem behind the question. Copy exactly one of: " + ", ".join(categories) + ".",
         "Return one JSON object with exactly these keys:",
-        '{"say_to_client": "part 1", "planetary_reason": "part 2", "language": "hi, hinglish or en", '
+        '{"say_to_client": "part 1", "points": [{"area": "short name", "what": "part 2"}], '
+        '"planetary_reason": "part 3", "language": "hi, hinglish or en", '
         '"concern_category": "one category", "asks_future": true or false}',
     ])
 
@@ -142,12 +150,19 @@ def check_past(raw: str, facts: dict) -> None:
 def parse_app_answer(raw: str, facts: dict, categories: list) -> tuple:
     """(answer text, category or None). Raises ValueError if the answer is unusable."""
     parts = _checked(raw, facts, ("say_to_client", "planetary_reason"))
-    if parts["warnings"]:
-        logger.warning("ask now desk answer has a year that is not from the facts")
     data = json.loads(raw)
+    lines, warnings = [parts["say_to_client"]], parts["warnings"]
+    points = data.get("points")
+    for number, row in enumerate(points[:3] if isinstance(points, list) else [], 1):
+        point = _checked(json.dumps(row), facts, ("area", "what"))
+        warnings = warnings or point["warnings"]
+        lines.append(f"{number}. {point['area'].rstrip(':')}: {point['what']}")
+    if warnings:
+        logger.warning("ask now desk answer has a year that is not from the facts")
     label = REASON_LABEL.get(data.get("language"), REASON_LABEL["en"])
     category = data.get("concern_category")
-    text = f"{parts['say_to_client']}\n\n**{label}:** {parts['planetary_reason']}\n\n{DISCLAIMER}"
+    main = "\n\n".join(lines)
+    text = f"{main}\n\n**{label}:** {parts['planetary_reason']}\n\n{DISCLAIMER}"
     return text, category if category in categories else None
 
 

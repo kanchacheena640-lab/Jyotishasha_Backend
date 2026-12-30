@@ -292,7 +292,7 @@ class AskTests(unittest.TestCase):
         out = self.ask_and_wait(headers)
         self.assertEqual((out["status"], out["source"], out["free_available"]), ("done", "free", False))
         self.assertIn("se kaam ruka", out["answer"])
-        self.assertIn("what the biggest challenge is", self.ai_calls[0])
+        self.assertIn("if the chart alone can tell", self.ai_calls[0])
         self.assertNotIn("[future]", self.ai_calls[0])
         self.assertEqual(self.ask(headers).status_code, 402)
 
@@ -442,6 +442,24 @@ class PastFactsTests(unittest.TestCase):
         self.assertNotIn("[future]", text)
         self.assertGreater(len([s for s in PAST_FACTS["transits"]["stays"] if s["state"] == "past"]), 8)
         self.assertIn("[future]", asknow_desk.build_app_prompt(FULL_FACTS, QUESTION, ["Other"]))
+
+    def test_points_become_a_numbered_list(self):
+        question = "मुझे अभी क्या परेशानी आ रही है?"
+        facts = asknow_desk.facts_for(BIRTH, question, past_only=True)
+        self.assertEqual(facts["topic"], "present")
+        now = next(a for a in facts["dasha"]["antardashas"] if a["state"] == "current")["id"]
+        rows = [{"area": "काम", "what": f"{{{now}.start}} से काम अटक रहा है।"}, {"area": "मन:", "what": "नींद टूटती है।"}]
+        text = asknow_desk.result(ai("काम सबसे बड़ी परेशानी है।", points=rows), facts, ["Other"], True)["answer"]
+        self.assertRegex(text, r"है।\n\n1\. काम: \d\d-\d\d-\d{4} से काम अटक रहा है।\n\n2\. मन: नींद टूटती है।\n\n\*\*")
+        with self.assertRaises(ValueError):
+            asknow_desk.result(ai("ठीक", points=[{"area": "काम", "what": f"{{{now}.end}} तक"}]), facts, ["Other"], True)
+
+    def test_the_free_questions_name_no_matter(self):
+        # The same texts as FREE_QUESTIONS on the website and in the app.
+        for q in ("मुझे अभी क्या परेशानी आ रही है?", "मेरे पिछले 2 महीने कैसे गए?", "मेरी ज़िंदगी का सबसे मुश्किल समय कब था?",
+                  "मेरे मन में अभी क्या चल रहा है?", "What trouble am I going through right now?",
+                  "How did my last 2 months go?", "When was the hardest time of my life?", "What is on my mind right now?"):
+            self.assertEqual(asknow_desk.detect_topic(q), "general", q)
 
     def test_facts_of_other_tools_are_unchanged(self):
         self.assertTrue(all(s["end"] >= "2020" for s in FULL_FACTS["transits"]["stays"]))
