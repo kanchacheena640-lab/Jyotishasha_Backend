@@ -11,6 +11,7 @@ from types import SimpleNamespace
 from unittest import mock
 
 os.environ.setdefault("SECRET_KEY", "test-secret-1234567890")
+os.environ.setdefault("ADMIN_BRIDGE_SECRET", "test-bridge-secret-123456789012345")
 os.environ.pop("REDIS_URL", None)
 for name in ("ASKNOW_ONE_FREE", "ASKNOW_DESK_ENGINE", "ASK_FREE_DAILY_LIMIT", "ASK_CODE_DAILY_LIMIT"):
     os.environ.pop(name, None)
@@ -18,8 +19,9 @@ for name in ("ASKNOW_ONE_FREE", "ASKNOW_DESK_ENGINE", "ASK_FREE_DAILY_LIMIT", "A
 from app import app
 from extensions import db
 from flask_jwt_extended import create_access_token
-from modules.ask_question import free_once, service, streak, web_login
-from modules.ask_question.models import AskStreak
+from models import Order
+from modules.ask_question import free_once, funnel, service, streak, web_login
+from modules.ask_question.models import AskStreak, AskVisitStep
 from modules.auth.models import User
 from modules.models_chat_pack import ChatPack
 from modules.reviews import rate_limit
@@ -480,6 +482,72 @@ class PastFactsTests(unittest.TestCase):
     def test_facts_of_other_tools_are_unchanged(self):
         self.assertTrue(all(s["end"] >= "2020" for s in FULL_FACTS["transits"]["stays"]))
         self.assertLess(len(FULL_FACTS["transits"]["stays"]), 40)
+
+
+class FunnelTests(unittest.TestCase):
+    KEY = {"X-Admin-Bridge-Key": os.environ["ADMIN_BRIDGE_SECRET"]}
+    DAY = "2031-03-04"  # a day no other test writes to
+
+    def setUp(self):
+        rate_limit.reset_memory_for_tests()
+        rate_limit._redis_checked, rate_limit._redis_client = True, None
+        self.http = app.test_client()
+        self.clear()
+        self.addCleanup(self.clear)
+
+    def clear(self):
+        with app.app_context():
+            AskVisitStep.query.filter(AskVisitStep.created_at > datetime(2031, 1, 1)).delete()
+            ChatPack.query.filter(ChatPack.created_at > datetime(2031, 1, 1)).delete()
+            Order.query.filter(Order.created_at > datetime(2031, 1, 1)).delete()
+            db.session.commit()
+
+    def send(self, visit, step, at="10:00", **over):
+        clock = mock.Mock(wraps=datetime)
+        clock.utcnow.return_value = datetime.fromisoformat(f"{self.DAY}T{at}:00") - funnel.IST
+        with mock.patch.object(funnel, "datetime", clock):
+            return self.http.post("/api/ask/track", json={"visit": visit, "step": step, **over}).status_code
+
+    def numbers(self):
+        r = self.http.get(f"/admin/api/ask-challenge?from={self.DAY}&to={self.DAY}", headers=self.KEY)
+        self.assertEqual(r.status_code, 200, r.data)
+        return r.get_json()
+
+    def test_a_step_counts_once_per_visit(self):
+        for step, at in (("view", "00:05"), ("view", "00:06"), ("submit", "00:07"), ("answer", "00:09"), ("yes", "00:10")):
+            self.assertEqual(self.send("visit-one-1", step, at, detail="q2", source="Instagram", language="hi"), 204)
+        self.send("visit-two-2", "view", "23:55", source="", language="en")
+        self.send("visit-two-2", "failed", "23:56", detail="busy", language="en")
+        out = self.numbers()
+        self.assertEqual((out["total"]["view"], out["total"]["yes"], out["total"]["no"]), (2, 1, 0))
+        self.assertEqual(out["by_question"]["q2"]["yes"], 1)
+        self.assertNotIn("busy", out["by_question"])
+        self.assertEqual((out["by_source"]["instagram"]["view"], out["by_source"]["direct"]["view"]), (1, 1))
+        self.assertEqual(out["by_language"]["en"]["view"], 1)
+        self.assertEqual(list(out["by_day"]), [self.DAY])  # days are Indian days
+        self.assertEqual(out["failures"], {"busy": 1})
+        self.assertEqual([v["source"] for v in out["visits"]], ["direct", "instagram"])
+        self.assertEqual([(s["step"], s["after"]) for s in out["visits"][1]["steps"]],
+                         [("view", 0), ("submit", 120), ("answer", 240), ("yes", 300)])
+
+    def test_bad_steps_and_guard(self):
+        for visit, step in (("short", "view"), ("visit-one-1", "bad"), (None, "view"), ("a b c d e f g", "view")):
+            self.assertEqual(self.send(visit, step), 400)
+        self.assertEqual(self.send("visit-one-1", "view", detail="Ravi <x>", source="a b<c>"), 204)
+        self.assertEqual(self.numbers()["by_source"]["abc"]["view"], 1)
+        self.assertIn(self.http.get("/admin/api/ask-challenge").status_code, (401, 403))
+        self.assertEqual(self.http.get("/admin/api/ask-challenge?from=x", headers=self.KEY).status_code, 400)
+
+    def test_money_counts_paid_only_and_not_the_owner(self):
+        when = datetime(2031, 3, 4, 6)
+        with app.app_context():
+            for order_id, state, amount in (("order_a", "success", 99), ("order_b", "pending", 99), ("GP_x", "success", 99), ("order_c", "success", 51)):
+                db.session.add(ChatPack(user_id=0, amount=amount, questions_total=5, status=state, razorpay_order_id=order_id, created_at=when))
+            for email, state in (("buyer@example.com", "PAID"), ("late@example.com", "CREATED"), ("Owner@example.com", "PAID")):
+                db.session.add(Order(name="x", email=email, product="consultation_birth_time", status=state, payment_status=state, created_at=when))
+            db.session.commit()
+        with mock.patch.dict(os.environ, {"INTERNAL_TEST_EMAILS": "owner@example.com"}):
+            self.assertEqual(self.numbers()["money"], {"packs_paid": 1, "bookings_started": 2, "bookings_paid": 1})
 
 
 class BirthFormatTest(unittest.TestCase):
