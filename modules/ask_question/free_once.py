@@ -1,6 +1,7 @@
-"""One free question per person, ever, on the website and in the app together.
+"""One free question per person, ever: in the app per email, on the website per visitor and per birth details.
 
-The person is their email. Gmail dots and +tags reach the same inbox, so they count as the same person.
+Website visitors and app users are separate. Gmail dots and +tags reach the same inbox, so they count as one person.
+A cleared browser makes a new visitor, so the birth details are remembered too (only as a hash).
 The app keeps its daily free question until ASKNOW_ONE_FREE=true; the website always works this way.
 """
 from __future__ import annotations
@@ -39,9 +40,20 @@ def used(user_id: int) -> bool:
     return db.session.query(AskFreeUse.id).filter_by(person_key=person_key(user_id)).first() is not None
 
 
-def claim(user_id: int, channel: str, commit: bool = True) -> None:
+def birth_key(birth: dict) -> str:
+    text = f"birth:{birth['dob']}:{birth['tob']}:{birth['lat']:.1f}:{birth['lng']:.1f}"
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def birth_used(birth: dict) -> bool:
+    return db.session.query(AskFreeUse.id).filter_by(person_key=birth_key(birth)).first() is not None
+
+
+def claim(user_id: int, channel: str, commit: bool = True, birth: dict | None = None) -> None:
     """Raises ValueError if this person has already had the free question (also when two requests race)."""
     db.session.add(AskFreeUse(person_key=person_key(user_id), channel=channel))
+    if birth is not None:
+        db.session.add(AskFreeUse(person_key=birth_key(birth), channel="birth"))
     try:
         db.session.commit() if commit else db.session.flush()
     except IntegrityError:
@@ -58,4 +70,4 @@ def used_today_by_everyone() -> int:
     """Free answers given since midnight in India."""
     ist = datetime.utcnow() + IST_OFFSET
     midnight = ist.replace(hour=0, minute=0, second=0, microsecond=0) - IST_OFFSET
-    return AskFreeUse.query.filter(AskFreeUse.created_at >= midnight).count()
+    return AskFreeUse.query.filter(AskFreeUse.created_at >= midnight, AskFreeUse.channel != "birth").count()

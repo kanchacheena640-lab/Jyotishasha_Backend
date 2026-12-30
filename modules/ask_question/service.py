@@ -61,7 +61,7 @@ def start(user_id: int, request_id: str, birth: dict, question: str, channel: st
     if existing is None:
         now = status(user_id)
         source = "pack" if now["remaining"] > 0 else "free"
-        if source == "free" and not now["free_available"]:
+        if source == "free" and (not now["free_available"] or (channel == "web" and free_once.birth_used(birth))):
             raise AskError("payment_required", 402)
         if _running(user_id=user_id):
             raise AskError("in_progress", 409)
@@ -110,9 +110,9 @@ def _generate(birth: dict, question: str, past_only: bool) -> dict:
         return asknow_desk.result(raw, facts, categories, past_only)
 
 
-def _count_and_store(user_id: int, request_id: str, source: str, channel: str, payload: dict) -> None:
+def _count_and_store(user_id: int, request_id: str, source: str, channel: str, birth: dict, payload: dict) -> None:
     if source == "free":
-        free_once.claim(user_id, channel, commit=False)
+        free_once.claim(user_id, channel, commit=False, birth=birth if channel == "web" else None)
     else:
         # Same order as get_active_pack: the newest pack that still has a question.
         pack = next((p for p in ChatPack.query.filter_by(user_id=user_id, status="success").order_by(ChatPack.id.desc())
@@ -137,7 +137,7 @@ def _run(app, user_id: int, request_id: str, birth: dict, question: str, source:
             category = out["concern_category"]
             payload = {"answer": out["answer"], "source": source, "asks_future": out.get("asks_future", False),
                        "suggested_report": suggested_report(category)}
-            _count_and_store(user_id, request_id, source, channel, payload)
+            _count_and_store(user_id, request_id, source, channel, birth, payload)
         except Exception as exc:
             logger.error("ask question failed: %s", type(exc).__name__)
             db.session.rollback()

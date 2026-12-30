@@ -1,7 +1,7 @@
-"""Ek Sawal Challenge: login by code, one free past answer, pack, payment. Needs a local/test PostgreSQL DATABASE_URL."""
+"""Ek Sawal Challenge: one free past answer, pack, payment. Needs a local/test PostgreSQL DATABASE_URL."""
 import json
 import os
-import re
+import random
 import threading
 import time
 import unittest
@@ -11,13 +11,14 @@ from unittest import mock
 
 os.environ.setdefault("SECRET_KEY", "test-secret-1234567890")
 os.environ.pop("REDIS_URL", None)
-for name in ("ASKNOW_ONE_FREE", "ASKNOW_DESK_ENGINE", "ASK_FREE_DAILY_LIMIT", "ASK_CODE_DAILY_LIMIT"):
+for name in ("ASKNOW_ONE_FREE", "ASKNOW_DESK_ENGINE", "ASK_FREE_DAILY_LIMIT"):
     os.environ.pop(name, None)
 
 from app import app
 from extensions import db
 from flask_jwt_extended import create_access_token
-from modules.ask_question import free_once, service, web_login
+from modules.ask_question import free_once, guest, service
+from modules.ask_question.models import AskBuyer
 from modules.auth.models import User
 from modules.models_chat_pack import ChatPack
 from modules.reviews import rate_limit
@@ -45,13 +46,17 @@ class AskTests(unittest.TestCase):
         rate_limit.reset_memory_for_tests()
         rate_limit._redis_checked, rate_limit._redis_client = True, None
         self.http = app.test_client()
-        self.email = f"t.{uuid.uuid4().hex[:12]}@gmail.com"
-        self.sent = []
+        # Every test is another person: the free question is counted per birth details.
+        self.birth = {**BIRTH, "lat": random.uniform(8, 35), "lng": random.uniform(70, 95),
+                      "tob": f"{random.randrange(24):02d}:{random.randrange(60):02d}"}
         self.ai_calls = []
-        for p in (mock.patch.object(web_login, "send_text_email", lambda *a: self.sent.append(a)),
-                  mock.patch("modules.activity_events.service.record_event")):
-            p.start()
-            self.addCleanup(p.stop)
+        p = mock.patch("modules.activity_events.service.record_event")
+        p.start()
+        self.addCleanup(p.stop)
+        same = lambda birth, question, past_only=False: PAST_FACTS if past_only else FULL_FACTS
+        p = mock.patch.object(asknow_desk, "facts_for", same)
+        p.start()
+        self.addCleanup(p.stop)
 
     def answers(self, *replies, wait=0):
         """The AI gives these replies in turn (the last one again and again)."""
@@ -66,17 +71,14 @@ class AskTests(unittest.TestCase):
         p.start()
         self.addCleanup(p.stop)
 
-    def login(self, email=None):
-        email = email or self.email
-        self.assertEqual(self.http.post("/api/ask/code", json={"email": email}).status_code, 200)
-        code = re.search(r"\d{6}", self.sent[-1][1])[0]
-        r = self.http.post("/api/ask/login", json={"email": email, "code": code})
+    def guest(self):
+        r = self.http.post("/api/ask/guest")
         self.assertEqual(r.status_code, 200, r.data)
         return {"X-Ask-Token": r.get_json()["token"]}
 
     def ask(self, headers, request_id=None, **over):
         return self.http.post("/api/ask/question", headers=headers, json={
-            "request_id": request_id or uuid.uuid4().hex, "birth": BIRTH, "question": QUESTION, **over})
+            "request_id": request_id or uuid.uuid4().hex, "birth": self.birth, "question": QUESTION, **over})
 
     def wait(self, headers, request_id):
         for _ in range(300):
@@ -94,7 +96,7 @@ class AskTests(unittest.TestCase):
 
     def user_id(self, headers):
         with app.app_context():
-            return web_login.read_token(headers["X-Ask-Token"])
+            return guest.read_token(headers["X-Ask-Token"])
 
     def status(self, headers):
         out = self.http.get("/api/ask/status", headers=headers).get_json()
@@ -106,66 +108,39 @@ class AskTests(unittest.TestCase):
             db.session.add(ChatPack(user_id=user_id, amount=99, questions_total=questions, status="success"))
             db.session.commit()
 
-    # --- login
-    def test_code_login(self):
-        self.http.post("/api/ask/code", json={"email": self.email, "language": "en"})
-        code = re.search(r"\d{6}", self.sent[-1][1])[0]
-        wrong = "111111" if code != "111111" else "222222"
-        self.assertEqual(self.http.post("/api/ask/login", json={"email": self.email, "code": wrong}).status_code, 400)
-        self.assertEqual(self.http.post("/api/ask/login", json={"email": self.email.upper(), "code": code}).status_code, 200)
-        again = self.http.post("/api/ask/login", json={"email": self.email, "code": code})
-        self.assertEqual(again.status_code, 400)  # a code works once
-
-    def test_code_guessing_stops(self):
-        self.http.post("/api/ask/code", json={"email": self.email})
-        code = re.search(r"\d{6}", self.sent[-1][1])[0]
-        wrong = "111111" if code != "111111" else "222222"
-        for _ in range(web_login.MAX_TRIES):
-            self.http.post("/api/ask/login", json={"email": self.email, "code": wrong})
-        self.assertEqual(self.http.post("/api/ask/login", json={"email": self.email, "code": code}).status_code, 400)
-
-    def test_code_limits_and_failures(self):
-        self.assertEqual(self.http.post("/api/ask/code", json={"email": "x"}).status_code, 400)
-        for _ in range(4):
-            self.assertEqual(self.http.post("/api/ask/code", json={"email": self.email}).status_code, 200)
-        self.assertEqual(self.http.post("/api/ask/code", json={"email": self.email}).status_code, 429)
-        with mock.patch.dict(os.environ, {"ASK_CODE_DAILY_LIMIT": "1"}):
-            self.assertEqual(self.http.post("/api/ask/code", json={"email": "a" + self.email}).status_code, 503)
-        with mock.patch.object(web_login, "send_text_email", side_effect=OSError):
-            self.assertEqual(self.http.post("/api/ask/code", json={"email": "b" + self.email}).status_code, 502)
-
+    # --- the website's guest
     def test_token_opens_only_this_api(self):
-        headers = self.login()
+        headers = self.guest()
         self.assertEqual(self.http.get("/api/ask/status").status_code, 401)
         self.assertEqual(self.http.get("/api/ask/status", headers={"X-Ask-Token": "forged"}).status_code, 401)
         r = self.http.get("/api/chat/pack/status", headers={"Authorization": f"Bearer {headers['X-Ask-Token']}"})
         self.assertIn(r.status_code, (401, 422))
 
-    def test_same_account_as_the_app(self):
-        with app.app_context():
-            user = User(email=self.email, provider="firebase", firebase_uid=uuid.uuid4().hex)
-            db.session.add(user)
-            db.session.commit()
-            app_id, jwt = user.id, create_access_token(identity=str(user.id))
-        headers = self.login()
-        self.assertEqual(self.user_id(headers), app_id)
-        self.answers(GOOD)
-        self.assertEqual(self.ask_and_wait(headers)["status"], "done")
-        r = self.http.get("/api/ask/status", headers={"Authorization": f"Bearer {jwt}"}).get_json()
-        self.assertFalse(r["free_available"])  # used on the website = used in the app
+    def test_guests_are_limited_per_caller(self):
+        codes = [self.http.post("/api/ask/guest").status_code for _ in range(31)]
+        self.assertEqual((codes[29], codes[30]), (200, 429))
 
-    def test_unproven_password_account_is_not_opened(self):
+    def test_app_user_is_separate(self):
         with app.app_context():
-            user = User(email=self.email, provider="password")
-            user.set_password("x")
+            user = User(email=f"{uuid.uuid4().hex}@gmail.com", provider="firebase", firebase_uid=uuid.uuid4().hex)
             db.session.add(user)
             db.session.commit()
-            old_id = user.id
-        self.assertNotEqual(self.user_id(self.login()), old_id)
+            jwt = {"Authorization": f"Bearer {create_access_token(identity=str(user.id))}"}
+        self.answers(GOOD)
+        self.assertEqual(self.ask_and_wait(self.guest())["source"], "free")
+        self.assertEqual(self.ask_and_wait(jwt)["source"], "free")  # same birth details, but the app counts by account
+        self.assertEqual(self.ask(jwt).status_code, 402)
+
+    def test_contact(self):
+        for typed, saved in [("98765 43210", "+919876543210"), ("09876543210", "+919876543210"), ("+1 (415) 555-0100", "+14155550100"),
+                             ("919876543210", "+919876543210"), (" A@B.com ", "a@b.com")]:
+            self.assertEqual(guest.clean_contact(typed), saved)
+        for typed in (None, "", "12345", "1234567890", "abc", "a@b", "98765x43210"):
+            self.assertIsNone(guest.clean_contact(typed), typed)
 
     # --- the free question
     def test_free_answer_once(self):
-        headers = self.login()
+        headers = self.guest()
         self.assertEqual(self.status(headers), (True, 0))
         self.answers(GOOD)
         out = self.ask_and_wait(headers)
@@ -175,25 +150,29 @@ class AskTests(unittest.TestCase):
         self.assertNotIn("[future]", self.ai_calls[0])
         self.assertEqual(self.ask(headers).status_code, 402)
 
-    def test_gmail_variants_are_one_person(self):
+    def test_a_cleared_browser_gives_no_second_free_answer(self):
         self.answers(GOOD)
-        self.ask_and_wait(self.login())
-        name = self.email.split("@")[0].replace(".", "")
-        self.assertEqual(self.status(self.login(f"{name}+2@googlemail.com"))[0], False)
+        self.ask_and_wait(self.guest())
+        again = self.guest()
+        self.assertEqual(self.ask(again).status_code, 402)
+        self.assertEqual(self.ask_and_wait(again, birth={**self.birth, "dob": "1991-01-02"})["status"], "done")
+
+    def test_gmail_variants_are_one_person(self):
+        self.assertEqual(free_once.email_key("a.b+x@gmail.com"), free_once.email_key("AB@googlemail.com"))
 
     def test_future_time_gets_a_second_try_then_fails_free_of_charge(self):
-        headers = self.login()
+        headers = self.guest()
         self.answers(FUTURE, GOOD)
         self.assertEqual(self.ask_and_wait(headers)["status"], "done")
         self.assertEqual(len(self.ai_calls), 2)
-        other = self.login("x" + self.email)
+        other = self.guest()
         self.ai_calls.clear()
         self.answers(FUTURE)
-        self.assertEqual(self.ask_and_wait(other)["status"], "failed")
+        self.assertEqual(self.ask_and_wait(other, birth={**self.birth, "dob": "1991-01-02"})["status"], "failed")
         self.assertEqual(self.status(other), (True, 0))
 
     def test_ai_error_costs_nothing_and_the_same_id_can_retry(self):
-        headers, request_id = self.login(), uuid.uuid4().hex
+        headers, request_id = self.guest(), uuid.uuid4().hex
         self.answers(RuntimeError("down"), GOOD)
         self.ask(headers, request_id)
         self.assertEqual(self.wait(headers, request_id)["status"], "failed")
@@ -204,7 +183,7 @@ class AskTests(unittest.TestCase):
         self.assertEqual(len(self.ai_calls), 2)
 
     def test_two_at_once(self):
-        headers = self.login()
+        headers = self.guest()
         self.answers(GOOD, wait=0.6)
         request_id = uuid.uuid4().hex
         self.assertEqual(self.ask(headers, request_id).status_code, 202)
@@ -212,7 +191,7 @@ class AskTests(unittest.TestCase):
         self.assertEqual(self.wait(headers, request_id)["status"], "done")
 
     def test_free_question_race_gives_one(self):
-        user_id, wins = self.user_id(self.login()), []
+        user_id, wins = self.user_id(self.guest()), []
 
         def claim():
             with app.app_context():
@@ -227,7 +206,7 @@ class AskTests(unittest.TestCase):
         self.assertEqual(len(wins), 1)
 
     def test_daily_limit_of_free_answers(self):
-        headers = self.login()
+        headers = self.guest()
         with mock.patch.dict(os.environ, {"ASK_FREE_DAILY_LIMIT": "0"}), mock.patch.object(service, "free_daily_limit", lambda: 0):
             r = self.ask(headers)
             self.assertEqual((r.status_code, r.get_json()["error"]), (429, "free_limit_today"))
@@ -236,14 +215,14 @@ class AskTests(unittest.TestCase):
             self.assertEqual(self.ask_and_wait(headers)["source"], "pack")  # buyers are never stopped
 
     def test_bad_input(self):
-        headers = self.login()
+        headers = self.guest()
         for over in ({"birth": {}}, {"birth": {**BIRTH, "dob": "2999-01-01"}}, {"birth": {**BIRTH, "lat": 0, "lng": 0}},
                      {"birth": {**BIRTH, "lat": 99}}, {"question": "?"}, {"request_id": "x"}):
             self.assertEqual(self.ask(headers, **over).status_code, 400, over)
 
     # --- the pack
     def test_pack_answers_may_speak_of_the_future(self):
-        headers = self.login()
+        headers = self.guest()
         self.add_pack(headers, 2)
         self.answers(FUTURE)
         out = self.ask_and_wait(headers)
@@ -252,7 +231,7 @@ class AskTests(unittest.TestCase):
         self.assertEqual(self.ask_and_wait(headers)["remaining"], 0)
 
     def test_pack_failure_costs_nothing(self):
-        headers = self.login()
+        headers = self.guest()
         self.add_pack(headers)
         self.answers(RuntimeError("down"))
         self.assertEqual(self.ask_and_wait(headers)["status"], "failed")
@@ -262,28 +241,37 @@ class AskTests(unittest.TestCase):
         order_id = "order_" + uuid.uuid4().hex[:14]
         with mock.patch.object(chat_pack_service, "razorpay_client") as client:
             client.order.create.return_value = {"id": order_id}
-            out = self.http.post("/api/ask/pack/order", headers=headers).get_json()
+            out = self.http.post("/api/ask/pack/order", headers=headers, json={"contact": "98765 43210"}).get_json()
             self.assertEqual(client.order.create.call_args[0][0]["amount"], 9900)
         self.assertEqual((out["order_id"], out["amount"], out["questions"]), (order_id, 9900, 5))
         return order_id
 
+    def test_order_needs_a_contact_and_keeps_it(self):
+        headers = self.guest()
+        r = self.http.post("/api/ask/pack/order", headers=headers, json={"contact": "123"})
+        self.assertEqual((r.status_code, r.get_json()["error"]), (400, "bad_contact"))
+        self.order(headers)
+        user_id = self.user_id(headers)
+        with app.app_context():
+            self.assertEqual(db.session.get(AskBuyer, user_id).contact, "+919876543210")
+
     def test_payment(self):
         from modules.payments.payment_models import PaymentStatus
-        headers = self.login()
+        headers = self.guest()
         body = {"order_id": self.order(headers), "payment_id": "pay_" + uuid.uuid4().hex[:14], "razorpay_signature": "s"}
         with mock.patch("modules.payments.razorpay_provider.RazorpayProvider.verify") as verify:
             verify.return_value = SimpleNamespace(status=PaymentStatus.VERIFICATION_FAILED if hasattr(
                 PaymentStatus, "VERIFICATION_FAILED") else None, message="bad")
             self.assertEqual(self.http.post("/api/ask/pack/verify", headers=headers, json=body).status_code, 400)
             self.assertEqual(self.status(headers)[1], 0)
-            stranger = self.login("s" + self.email)
+            stranger = self.guest()
             verify.return_value = SimpleNamespace(status=PaymentStatus.VERIFIED, message="")
             self.assertEqual(self.http.post("/api/ask/pack/verify", headers=stranger, json=body).status_code, 400)
             for _ in range(2):
                 self.assertEqual(self.http.post("/api/ask/pack/verify", headers=headers, json=body).get_json()["remaining"], 5)
 
     def test_payment_reaches_the_buyer_who_closed_the_page(self):
-        headers = self.login()
+        headers = self.guest()
         order_id = self.order(headers)
 
         def captured(amount):
@@ -297,7 +285,7 @@ class AskTests(unittest.TestCase):
 
     # --- old app versions after the switch
     def test_one_free_switch_for_the_old_route(self):
-        headers = self.login()
+        headers = self.guest()
         user_id = self.user_id(headers)
         with app.app_context():
             jwt = {"Authorization": f"Bearer {create_access_token(identity=str(user_id))}"}
