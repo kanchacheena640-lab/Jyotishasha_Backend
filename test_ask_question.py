@@ -292,7 +292,7 @@ class AskTests(unittest.TestCase):
         out = self.ask_and_wait(headers)
         self.assertEqual((out["status"], out["source"], out["free_available"]), ("done", "free", False))
         self.assertIn("se kaam ruka", out["answer"])
-        self.assertIn("THE PAST ONLY", self.ai_calls[0])
+        self.assertIn("what the biggest challenge is", self.ai_calls[0])
         self.assertNotIn("[future]", self.ai_calls[0])
         self.assertEqual(self.ask(headers).status_code, 402)
 
@@ -438,7 +438,7 @@ class AskTests(unittest.TestCase):
 
 class PastFactsTests(unittest.TestCase):
     def test_no_future_period_in_the_facts(self):
-        text = asknow_desk.build_past_prompt(PAST_FACTS, QUESTION, ["Other"])
+        text = asknow_desk.build_now_prompt(PAST_FACTS, QUESTION, ["Other"])
         self.assertNotIn("[future]", text)
         self.assertGreater(len([s for s in PAST_FACTS["transits"]["stays"] if s["state"] == "past"]), 8)
         self.assertIn("[future]", asknow_desk.build_app_prompt(FULL_FACTS, QUESTION, ["Other"]))
