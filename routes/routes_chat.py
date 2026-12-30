@@ -131,6 +131,7 @@ from modules.services.asknow_request_service import (
 )
 from modules.services.asknow_intent_service import record_intent_history
 from modules.services.asknow_report_suggestion import suggested_report
+from modules.ask_question import free_once
 from modules.services.free_quota_service import (
     has_free_quota,
     use_free_quota,
@@ -341,7 +342,7 @@ def _answer_free(user_id: int):
     if not has_free_quota(user_id):
         return jsonify({
             "success": False,
-            "message": "Free question already used today"
+            "message": "Free question already used"
         }), 403
 
     # Ask Now Credit Safety: consume-first is kept (matches every other
@@ -376,7 +377,7 @@ def _answer_free(user_id: int):
     # existing contract. That, and only that, is compensated.
     generation_started_at = time.monotonic()
     try:
-        answer = chat_engine(birth, question)
+        answer = chat_engine(birth, question, **({"past_only": True} if free_once.enabled() else {}))
     except Exception as exc:
         db.session.rollback()
         try:

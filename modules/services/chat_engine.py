@@ -367,11 +367,14 @@ def _format_current_transits(transit: dict, lagna_sign) -> str:
     return "\n".join(lines) if lines else str(transit)
 
 
-def chat_engine(birth_data: dict, question: str) -> dict:
-    """The Consult Desk style answer when ASKNOW_DESK_ENGINE is on, otherwise the classic one. Same keys either way."""
-    if asknow_desk.enabled():
+def chat_engine(birth_data: dict, question: str, past_only: bool = False) -> dict:
+    """The Consult Desk style answer when ASKNOW_DESK_ENGINE is on, otherwise the classic one. Same keys either way.
+
+    past_only: the one free question, which tells only what has already happened (Consult Desk facts always)."""
+    if asknow_desk.enabled() or past_only:
         client = _get_client().with_options(timeout=_GENERATION_TIMEOUT_SECONDS, max_retries=0)
-        return asknow_desk.answer(client, _MODEL, birth_data, question, _get_active_concern_categories())
+        return asknow_desk.answer(client, _MODEL, birth_data, question, _get_active_concern_categories(),
+                                  past_only=past_only)
     return classic_answer(birth_data, question)
 
 

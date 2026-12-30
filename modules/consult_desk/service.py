@@ -67,9 +67,9 @@ def get_job(job_id: str) -> dict | None:
     return job if expires > time.time() else None
 
 
-def _complete(prompt: str) -> tuple:
+def _complete(prompt: str, timeout: float = AI_TIMEOUT_SECONDS) -> tuple:
     """(content, model). Falls back to the model already in use if the better one is unavailable."""
-    client = _get_client().with_options(timeout=AI_TIMEOUT_SECONDS, max_retries=0)
+    client = _get_client().with_options(timeout=timeout, max_retries=0)
     model = os.getenv("CONSULT_DESK_AI_MODEL") or DEFAULT_MODEL
     kwargs = {"messages": [{"role": "user", "content": prompt}], "response_format": {"type": "json_object"}}
     try:

@@ -15,6 +15,7 @@ Depends on:
 from datetime import date
 from extensions import db
 from modules.models_free_daily import FreeDailyQuestion
+from modules.ask_question import free_once
 
 
 def _today_str():
@@ -45,6 +46,8 @@ def has_free_quota(user_id):
     Returns True if user has NOT used today's free question.
     Returns False if user already used it.
     """
+    if free_once.enabled():
+        return not free_once.used(user_id)
     record = get_free_record(user_id)
     today = _today_str()
     return record.last_used_date != today
@@ -61,6 +64,9 @@ def use_free_quota(user_id):
     value (rather than assuming "unset"/None) is what makes that
     restoration exact rather than a guess.
     """
+    if free_once.enabled():
+        free_once.claim(user_id, "app")
+        return None, None
     record = get_free_record(user_id)
     # Requests run on threads: the row lock keeps two at the same moment from both getting today's answer.
     record = FreeDailyQuestion.query.filter_by(id=record.id).populate_existing().with_for_update().one()
@@ -83,6 +89,9 @@ def restore_free_quota(user_id, previous_last_used_date):
     speculatively) -- it is not a generic "reset today's usage" and must
     not be called on any path that didn't itself consume the quota.
     """
+    if free_once.enabled():
+        free_once.release(user_id)
+        return None
     record = get_free_record(user_id)
     record.last_used_date = previous_last_used_date
     db.session.commit()
@@ -99,6 +108,8 @@ def get_free_quota_status(user_id):
             "last_used_date": "YYYY-MM-DD" or None
         }
     """
+    if free_once.enabled():
+        return {"user_id": user_id, "used_today": free_once.used(user_id), "last_used_date": None}
     record = get_free_record(user_id)
     today = _today_str()
 

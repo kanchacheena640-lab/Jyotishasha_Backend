@@ -101,7 +101,7 @@ def dasha_tree(mahadashas: list, dob: str, today: date) -> list:
         for md in mahadashas if md["end"] > dob]
 
 
-def _transits(lagna: str, moon_sign: str, today: date) -> dict:
+def _transits(lagna: str, moon_sign: str, today: date, long_past: bool = False) -> dict:
     now = transit_engine.get_current_positions()["positions"]
     current = [{
         "planet": name, "sign": p["rashi"], "degree": p["degree"], "motion": p["motion"],
@@ -113,7 +113,7 @@ def _transits(lagna: str, moon_sign: str, today: date) -> dict:
     # Mars moves fast, so only its last five months matter: it often times the trouble.
     for planet in ("Mars", *SLOW_PLANETS):
         past = [s for s in transit_engine._get_rashi_transits(planet, direction="backward", count=5)
-                if s["exit_date"] >= recent]
+                if s["exit_date"] >= recent or (long_past and planet != "Mars")]
         here = transit_engine.get_current_sign_residency(planet)
         ahead = [] if planet == "Mars" else transit_engine._get_rashi_transits(planet, count=3)
         for state, stays in (("past", past[::-1]), ("current", [here] if here else []), ("future", ahead)):
@@ -146,10 +146,12 @@ def birth_time_sensitivity(dob: str, tob: str, lat: float, lng: float, vargas: l
     return [{"varga": v, "changes_within_minutes": out[v]} for v in vargas if v in out]
 
 
-def build_facts(birth: dict, topic: str, today: date | None = None, more_topics: tuple = ()) -> dict:
+def build_facts(birth: dict, topic: str, today: date | None = None, more_topics: tuple = (),
+                long_past: bool = False) -> dict:
     """birth: {dob: YYYY-MM-DD, tob: HH:MM, lat, lng}. Raises BirthTimezoneError on bad birth data.
 
     more_topics only add their divisional charts (the PDF shows the charts of every question asked).
+    long_past also gives the slow planets' earlier signs, for an answer about past years.
     """
     today = today or datetime.now(IST).date()
     spec = TOPICS[topic]
@@ -208,7 +210,7 @@ def build_facts(birth: dict, topic: str, today: date | None = None, more_topics:
         "yogas": yogas,
         "sadhesati": {"status": sadhesati.get("status"), "phase": sadhesati.get("phase")},
         "dasha": {**_dasha(mahadashas, today), "tree": dasha_tree(mahadashas, birth["dob"], today)},
-        "transits": _transits(lagna, moon_sign, today),
+        "transits": _transits(lagna, moon_sign, today, long_past),
         "time_sensitivity": birth_time_sensitivity(birth["dob"], birth["tob"], lat, lng, varga_names),
     }
 

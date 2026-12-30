@@ -1,0 +1,150 @@
+"""Ek Sawal Challenge: one free answer about the past, then a pack of five questions about anything.
+
+A deep answer takes up to a minute, so it is written on a thread and the page or app polls for it. The question is
+counted in the same transaction that stores the answer: no answer, nothing used, also if the server restarts midway.
+"""
+from __future__ import annotations
+
+import json
+import logging
+import os
+import threading
+import time
+from datetime import datetime
+
+from flask import current_app
+
+from extensions import db
+from modules.ask_question import free_once
+from modules.consult_desk import service as desk
+from modules.models_asknow_request import AskNowRequest
+from modules.models_chat_pack import ChatPack
+from modules.services import asknow_desk
+from modules.services.asknow_category_service import get_active_category_names
+from modules.services.asknow_intent_service import record_intent_history
+from modules.services.asknow_report_suggestion import suggested_report
+from modules.services.asknow_request_service import STALE_PENDING, claim_request, release_request
+from modules.services.chat_pack_service import get_pack_status
+
+logger = logging.getLogger("ask_question")
+
+FIRST_TRY_SECONDS = 100
+TOTAL_SECONDS = 165  # below STALE_PENDING, so a slow answer is never started twice
+MAX_RUNNING = 12
+
+
+class AskError(Exception):
+    def __init__(self, code: str, status: int):
+        super().__init__(code)
+        self.code, self.status = code, status
+
+
+def free_daily_limit() -> int:
+    try:
+        return int(os.getenv("ASK_FREE_DAILY_LIMIT") or 100)
+    except ValueError:
+        return 100
+
+
+def status(user_id: int) -> dict:
+    return {"free_available": not free_once.used(user_id), "remaining": int(get_pack_status(user_id)["remaining"] or 0)}
+
+
+def _running(**filters) -> int:
+    return AskNowRequest.query.filter_by(status="pending", **filters).filter(
+        AskNowRequest.updated_at > datetime.utcnow() - STALE_PENDING).count()
+
+
+def start(user_id: int, request_id: str, birth: dict, question: str, channel: str) -> str:
+    """"running", or "done" if this very question was already answered. A pack is used before the free question."""
+    existing = AskNowRequest.query.filter_by(user_id=user_id, request_id=request_id).first()
+    if existing is None:
+        now = status(user_id)
+        source = "pack" if now["remaining"] > 0 else "free"
+        if source == "free" and not now["free_available"]:
+            raise AskError("payment_required", 402)
+        if _running(user_id=user_id):
+            raise AskError("in_progress", 409)
+        if source == "free" and free_once.used_today_by_everyone() >= free_daily_limit():
+            raise AskError("free_limit_today", 429)
+        if _running() >= MAX_RUNNING:
+            raise AskError("busy", 503)
+    else:
+        source = existing.source
+    state, _ = claim_request(user_id, request_id, source)
+    if state != "new":
+        return "done" if state == "done" else "running"
+    threading.Thread(target=_run, daemon=True,
+                     args=(current_app._get_current_object(), user_id, request_id, birth, question, source, channel)).start()
+    return "running"
+
+
+def read(user_id: int, request_id: str) -> dict:
+    """{"status": "running" | "done" | "failed", ...}. A failed question was not counted."""
+    row = AskNowRequest.query.filter_by(user_id=user_id, request_id=request_id).first()
+    if row is None:
+        return {"status": "failed"}
+    if row.status == "done":
+        return {"status": "done", **json.loads(row.response_json)}
+    stale = datetime.utcnow() - (row.updated_at or row.created_at) > STALE_PENDING
+    return {"status": "failed" if stale else "running"}
+
+
+def _generate(birth: dict, question: str, past_only: bool) -> dict:
+    """One more try if the AI's answer breaks a rule (a made-up period, a future date in a past answer)."""
+    started = time.monotonic()
+    facts = asknow_desk.facts_for(birth, question, past_only)
+    categories = get_active_category_names() or ["Other"]
+    db.session.remove()  # no database connection is held while the AI writes
+    build = asknow_desk.build_past_prompt if past_only else asknow_desk.build_app_prompt
+    prompt = build(facts, question, categories)
+    raw, _ = desk._complete(prompt, FIRST_TRY_SECONDS)
+    try:
+        return asknow_desk.result(raw, facts, categories, past_only)
+    except ValueError as exc:
+        left = TOTAL_SECONDS - (time.monotonic() - started)
+        if left < 30:
+            raise
+        logger.warning("ask question: second try (%s)", exc)
+        raw, _ = desk._complete(prompt, left)
+        return asknow_desk.result(raw, facts, categories, past_only)
+
+
+def _count_and_store(user_id: int, request_id: str, source: str, channel: str, payload: dict) -> None:
+    if source == "free":
+        free_once.claim(user_id, channel, commit=False)
+    else:
+        # Same order as get_active_pack: the newest pack that still has a question.
+        pack = next((p for p in ChatPack.query.filter_by(user_id=user_id, status="success").order_by(ChatPack.id.desc())
+                     .populate_existing().with_for_update() if p.remaining_questions() > 0), None)
+        if pack is None:
+            raise ValueError("no question left in the pack")
+        pack.questions_used += 1
+    row = AskNowRequest.query.filter_by(user_id=user_id, request_id=request_id).with_for_update().one()
+    row.status = "done"
+    row.response_json = json.dumps(payload, ensure_ascii=False)
+    db.session.commit()
+
+
+def _run(app, user_id: int, request_id: str, birth: dict, question: str, source: str, channel: str) -> None:
+    from routes.routes_chat import _emit_asknow_event
+
+    started = time.monotonic()
+    with app.app_context():
+        _emit_asknow_event(event_name="asknow_question_submitted", source=source)
+        try:
+            out = _generate(birth, question, past_only=source == "free")
+            category = out["concern_category"]
+            payload = {"answer": out["answer"], "source": source, "asks_future": out.get("asks_future", False),
+                       "suggested_report": suggested_report(category)}
+            _count_and_store(user_id, request_id, source, channel, payload)
+        except Exception as exc:
+            logger.error("ask question failed: %s", type(exc).__name__)
+            db.session.rollback()
+            release_request(user_id, request_id)
+            reason = "timeout" if "Timeout" in type(exc).__name__ else "unknown"
+            _emit_asknow_event(event_name="asknow_answer_failed", source=source, failure_reason=reason)
+            return
+        _emit_asknow_event(event_name="asknow_answer_delivered", source=source,
+                           latency_ms=int((time.monotonic() - started) * 1000))
+        record_intent_history(user_id=user_id, concern_category=category, source=source)
