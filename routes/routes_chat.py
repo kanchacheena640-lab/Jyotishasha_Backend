@@ -132,6 +132,7 @@ from modules.services.asknow_request_service import (
 from modules.services.asknow_intent_service import record_intent_history
 from modules.services.asknow_report_suggestion import suggested_report
 from modules.ask_question import free_once
+from modules.ask_question.service import status as ask_status
 from modules.services.free_quota_service import (
     has_free_quota,
     use_free_quota,
@@ -632,6 +633,8 @@ def chat_status():
         # Tells the app it may safely retry a timed-out question with the
         # same request_id (see _idempotent_answer). Older backends omit it.
         "idempotent_requests": True,
+        # Newer app versions ask through /api/ask/* (routes_ask.py): one free question ever, about the past.
+        "ask": ask_status(user_id),
     }, 200
 
 # ----------------------------------------------------------

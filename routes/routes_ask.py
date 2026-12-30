@@ -72,10 +72,13 @@ def _email(data: dict):
 
 def _birth(value) -> dict | None:
     value = value if isinstance(value, dict) else {}
-    dob, tob = str(value.get("dob") or ""), str(value.get("tob") or "")[:5]
+    dob, tob = str(value.get("dob") or "").strip(), str(value.get("tob") or "").strip()
     try:
         lat, lng = float(value["lat"]), float(value["lng"])
-        day = datetime.strptime(f"{dob} {tob}", "%Y-%m-%d %H:%M").date()
+        # Old app profiles may hold DD-MM-YYYY or a time with AM/PM.
+        day = datetime.strptime(dob, "%d-%m-%Y" if dob[2:3] == "-" else "%Y-%m-%d").date()
+        clock = datetime.strptime(tob.upper(), "%I:%M %p") if tob[-1:] in "mM" else datetime.strptime(tob[:5], "%H:%M")
+        dob, tob = day.isoformat(), clock.strftime("%H:%M")
         if not date(1900, 1, 1) <= day <= date.today() or (lat == 0 and lng == 0):
             return None
         resolve_birth_utc_datetime(dob, tob, lat, lng)

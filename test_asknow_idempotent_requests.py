@@ -190,11 +190,16 @@ class IdempotentAskNowTest(unittest.TestCase):
         orig["fq"], orig["cp"] = fq.get_free_quota_status, cp.get_pack_status
         fq.get_free_quota_status = lambda uid: {"used_today": False}
         cp.get_pack_status = lambda uid: {"remaining": 0}
+        import routes.routes_chat as rc
+        orig["ask"], rc.ask_status = rc.ask_status, lambda uid: {"free_available": True, "remaining": 0}
         try:
             res = self.client.get("/api/chat/status", headers=self.headers)
         finally:
             fq.get_free_quota_status, cp.get_pack_status = orig["fq"], orig["cp"]
+            rc.ask_status = orig["ask"]
         self.assertTrue(res.get_json()["idempotent_requests"])
+        # The app switches to /api/ask/* when this is here.
+        self.assertEqual(res.get_json()["ask"], {"free_available": True, "remaining": 0})
 
 
 class NormalizeRequestIdTest(unittest.TestCase):

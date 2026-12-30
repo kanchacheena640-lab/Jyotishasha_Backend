@@ -327,5 +327,17 @@ class PastFactsTests(unittest.TestCase):
         self.assertLess(len(FULL_FACTS["transits"]["stays"]), 40)
 
 
+class BirthFormatTest(unittest.TestCase):
+    def test_old_profile_formats(self):
+        from routes.routes_ask import _birth
+        place = {"lat": 26.85, "lng": 80.95}
+        want = {"dob": "1990-05-04", "tob": "22:30", **place}
+        for dob, tob in [("1990-05-04", "22:30"), ("04-05-1990", "10:30 PM"), ("1990-05-04", "22:30:00")]:
+            self.assertEqual(_birth({"dob": dob, "tob": tob, **place}), want)
+        self.assertEqual(_birth({"dob": "1990-05-04", "tob": "9:05", **place})["tob"], "09:05")
+        for dob, tob in [("", "10:00"), ("1990-05-04", ""), ("1990-13-04", "10:00"), ("1990-05-04", "99:99")]:
+            self.assertIsNone(_birth({"dob": dob, "tob": tob, **place}))
+
+
 if __name__ == "__main__":
     unittest.main()
