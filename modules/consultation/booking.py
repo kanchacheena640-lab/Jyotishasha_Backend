@@ -35,7 +35,12 @@ ASTROLOGERS: Dict[str, Dict[str, str]] = {
     # Rs499 / $12 quick call (owner decision 2026-12-18): 15-20 minutes with one of
     # the team's astrologers, exact slot booked and prepaid; no first-time limit.
     "consultation_quick_call": {"key": "jyotishasha-astrologers", "name": "Best Astrologers from Jyotishasha"},
+    # Rs3999 for three sessions (owner decision 2026-12-31). The booked date is the first session;
+    # "question" holds the life events the astrologer works from.
+    "consultation_birth_time": {"key": "birth-time-rectification", "name": "Birth Time Rectification"},
 }
+
+RECTIFICATION_SLUG = "consultation_birth_time"
 
 QUICK_CALL_SLUG = "consultation_quick_call"
 QUICK_SLOT_MINUTES = 20          # one call = 15-20 minutes
@@ -179,7 +184,8 @@ def validate_booking(slug: str, payload: Dict[str, Any], today: date | None = No
     question = payload.get("question")
     question = question.strip() if isinstance(question, str) else ""
     if not question:
-        raise ValueError("Please write your question for the astrologer.")
+        raise ValueError("Please write the big events of your life with their dates." if slug == RECTIFICATION_SLUG
+                         else "Please write your question for the astrologer.")
     if len(question) > QUESTION_MAX:
         raise ValueError(f"question must be at most {QUESTION_MAX} characters.")
     astro = ASTROLOGERS[slug]
@@ -205,6 +211,7 @@ def booking_summary(order: Order) -> Dict[str, Any] | None:
                  else SLOTS.get(p.get("slot"), p.get("slot"))),
         "question": p.get("question") or "-",
         "exact": bool(p.get("exact_slot")),
+        "rectification": p.get("astrologer") == ASTROLOGERS[RECTIFICATION_SLUG]["key"],
     }
 
 
@@ -217,11 +224,35 @@ def _birth_line(order: Order) -> str:
     return ", ".join(parts)
 
 
+def _rectification_message(order: Order, b: Dict[str, Any], sym: str, amount: int) -> tuple[str, str]:
+    if (order.language or "en") == "hi":
+        return f"जन्म समय शुद्धि की बुकिंग मिली (ऑर्डर #{order.id})", (
+            f"नमस्ते {order.name},\n\n"
+            f"जन्म समय शुद्धि (3 सेशन) की आपकी बुकिंग और {sym}{amount} का भुगतान मिल गया है।\n\n"
+            f"पहले सेशन की पसंदीदा तारीख: {b['preferred_date']}\nपसंदीदा समय: {b['slot']} (IST)\n\n"
+            f"आपके जीवन की बड़ी घटनाएँ: {b['question']}\n\n"
+            f"हमारी टीम 24 घंटे के भीतर कॉल या WhatsApp ({WHATSAPP_NUMBER}) पर पहले सेशन का समय पक्का करेगी।\n"
+            f"कोई और घटना याद आए या समय बदलना हो तो WhatsApp करें: {WHATSAPP_LINK}\n\n"
+            f"ऑर्डर आईडी: {order.id}\n\nधन्यवाद,\nटीम ज्योतिष आशा"
+        )
+    return f"Birth Time Rectification booked (Order #{order.id})", (
+        f"Hello {order.name},\n\n"
+        f"We have received your booking for Birth Time Rectification (3 sessions) and your payment of {sym}{amount}.\n\n"
+        f"Preferred date of the first session: {b['preferred_date']}\nPreferred time: {b['slot']} (IST)\n\n"
+        f"Your life events: {b['question']}\n\n"
+        f"Our team will confirm the time of the first session by call or WhatsApp ({WHATSAPP_NUMBER}) within 24 hours.\n"
+        f"If you remember another event or want another time, WhatsApp us at {WHATSAPP_LINK}\n\n"
+        f"Order ID: {order.id}\n\nRegards,\nTeam Jyotishasha"
+    )
+
+
 def customer_message(order: Order) -> tuple[str, str]:
     b = booking_summary(order)
     amount = (order.amount_paise or 0) // 100
     usd = (getattr(order, "currency", None) or "INR").upper() == "USD"
     sym_hi, sym_en = ("$", "$") if usd else ("₹", "Rs ")
+    if b["rectification"]:
+        return _rectification_message(order, b, sym_hi if (order.language or "en") == "hi" else sym_en, amount)
     if (order.language or "en") == "hi":
         subject = f"परामर्श बुकिंग मिली: {b['astrologer']} (ऑर्डर #{order.id})"
         body = (
@@ -263,13 +294,15 @@ def admin_message(order: Order) -> tuple[str, str]:
     body = (
         (f"New paid QUICK CALL ({sym}{amount}, 15-20 min). The slot below is booked: assign an astrologer to call the customer at this exact time.\n\n"
          if b["exact"] else
+         f"New paid BIRTH TIME RECTIFICATION ({sym}{amount}, 3 sessions). Please confirm the time of the first session with the customer.\n\n"
+         if b["rectification"] else
          f"New paid consultation ({sym}{amount}). Please confirm the time with the customer.\n\n")
         +
         f"Order: #{order.id}\nAstrologer: {b['astrologer']}\n"
         f"{'Booked slot' if b['exact'] else 'Preferred'}: {b['preferred_date']}, {b['slot']} IST\n\n"
         f"Customer: {order.name}\nPhone: {order.phone}\nEmail: {order.email}\n"
         f"Birth: {_birth_line(order)}\nLanguage: {order.language or 'en'}\n\n"
-        f"Question:\n{b['question']}\n"
+        f"{'Life events' if b['rectification'] else 'Question'}:\n{b['question']}\n"
     )
     return subject, body
 

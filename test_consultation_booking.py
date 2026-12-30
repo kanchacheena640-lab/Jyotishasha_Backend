@@ -25,7 +25,7 @@ from modules.payments.report_product_registry import ReportProduct  # noqa: E402
 
 MARKER = "consult-test-"
 PRICES = {"consultation_shiksha_sharma": 4999, "consultation_abhinav_dubey": 2100,
-          "consultation_mohini_bhardwaj": 2100, "consultation_quick_call": 499}
+          "consultation_mohini_bhardwaj": 2100, "consultation_quick_call": 499, "consultation_birth_time": 3999}
 
 
 def payload(**over):
@@ -79,7 +79,7 @@ class ConsultationBookingTest(unittest.TestCase):
 
     def test_rejections(self):
         svc = OrderService()
-        today = date.today()
+        today = booking.now_ist().date()  # the code counts days in India
         bad = [
             payload(phone=""),
             payload(dob="17-05-1990"),
@@ -117,6 +117,20 @@ class ConsultationBookingTest(unittest.TestCase):
         self.assertIn("Mohini Bhardwaj", customer_body)
         self.assertIn("₹2100", customer_body)
         self.assertIn("wa.me/919118877495", customer_body)
+
+    def test_birth_time_rectification_emails(self):
+        for lang, words in (("hi", ("जन्म समय शुद्धि (3 सेशन)", "₹3999")), ("en", ("Birth Time Rectification (3 sessions)", "Rs 3999"))):
+            order = self._paid(language=lang, product="consultation_birth_time", question="Married 12-02-2015")
+            self.assertEqual(order.amount_paise, 399900)
+            sent = []
+            with patch.dict(os.environ, {"CONSULTATION_ADMIN_EMAIL": "admin@example.com"}):
+                booking.route_consultation_booking(order.id, send_fn=lambda to, s, b: sent.append((to, s, b)))
+            self.assertIn("BIRTH TIME RECTIFICATION", sent[0][2])
+            self.assertIn("Life events:\nMarried 12-02-2015", sent[0][2])
+            for word in (*words, "Married 12-02-2015"):
+                self.assertIn(word, sent[1][2])
+        with self.assertRaises(OrderValidationError):
+            OrderService().create_pending_order(payload(product="consultation_birth_time", question=""))
 
     def test_customer_email_failure_marks_failed(self):
         order = self._paid()
