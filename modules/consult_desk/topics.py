@@ -17,6 +17,9 @@ TOPICS = {
     "foreign": {"houses": [12, 9, 7, 4], "karakas": ["Rahu", "Moon"], "vargas": ["D4", "D10"]},
     "parents": {"houses": [4, 9, 10], "karakas": ["Sun", "Moon"], "vargas": ["D12"]},
     "legal": {"houses": [6, 7, 8, 12], "karakas": ["Mars", "Saturn"], "vargas": ["D30"]},
+    # The free challenge questions name no matter: the chart has to show which one it is.
+    "present": {"houses": [1, 2, 4, 6, 7, 8, 10, 12], "karakas": ["Moon", "Saturn", "Mars", "Venus", "Jupiter"],
+                "vargas": ["D10"]},
     "general": {"houses": [1, 5, 9, 10], "karakas": ["Sun", "Moon", "Jupiter"], "vargas": ["D10"]},
 }
 
