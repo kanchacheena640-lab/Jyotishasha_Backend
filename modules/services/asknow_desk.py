@@ -78,33 +78,36 @@ def build_app_prompt(facts: dict, question: str, categories: list) -> str:
     ])
 
 
-def build_past_prompt(facts: dict, question: str, categories: list) -> str:
-    """The free question: what has already happened, so the person can check it against their own life."""
+def build_now_prompt(facts: dict, question: str, categories: list) -> str:
+    """The free question: what is going on in the person's life now and since when, so they can check it themselves."""
     return "\n".join([
         "You are a senior Vedic (Parashari) astrologer. A person has asked you one question and reads your answer on a "
-        "phone. This answer is about THE PAST ONLY. They will compare it with their own life, so say clearly what the "
-        "chart shows and when.",
+        "phone. They have told you nothing else. They want to see their own present life in your words: what the trouble is "
+        "now, since when, and what the biggest challenge is.",
         "",
         "METHOD (work through it silently, do not describe it)",
         *_method(facts),
-        "- For the past, go through the finished and running antardashas since the person grew up, together with the stays "
-        "of Saturn, Jupiter, Rahu and Ketu, and pick the periods in which the matter of the question really moved.",
+        "- Read the running mahadasha, antardasha and pratyantar, and the present stays of Saturn, Jupiter, Rahu, Ketu and "
+        "Mars from lagna and Moon, against the birth chart. Rank the areas of life under pressure (work, money, marriage or "
+        "love, family, home, health, mind, legal matters) and find the period in which each trouble really began.",
         "",
         "ANSWER: two parts only",
-        "1. say_to_client: the matter of the question, as it went in the past. Give the two or three strongest periods, "
-        "each with its time and what happened in it: what went well, what got stuck or broke, and what changed. If they ask "
-        "why something happened, answer that first. End with how things stand today. 70 to 130 words. Speak to them "
-        "directly. No greeting, praise, advice, astrology terms or repetition.",
-        "2. planetary_reason: the one to three placements, dasha periods or transits that caused it. 1 to 3 short "
+        "1. say_to_client: if they ask about their life in general, the first sentence names the biggest challenge of this "
+        "time and since when it is there. Then how it shows in daily life, then one or two other areas under pressure, each "
+        "with what the trouble is and since when, and in a few words what is holding them up or going well. If they ask about "
+        "one matter, tell how that matter stands now, since when and why. If they ask why or when something happened in "
+        "earlier years, answer that. 80 to 130 words. Speak to them directly. No greeting, praise, advice, astrology terms or "
+        "repetition.",
+        "2. planetary_reason: the one to three placements, dasha periods or transits that cause it. 1 to 3 short "
         "sentences.",
         "",
         "RULES",
         *SAFETY,
         "- Do not say anything about the future: no prediction, no time from today on, no 'soon' or 'will'. If the question "
-        "asks about the future, do not answer that part and do not mention it. Tell how the same matter went until today, "
+        "asks about the future, do not answer that part and do not mention it. Tell how the same matter stands today, "
         "and set asks_future to true.",
         "- Be specific. A sentence that would fit anyone is useless. But say only what this chart shows: do not turn what the "
-        "person wrote into a prediction, and if the chart shows a calm time, say so.",
+        "person wrote into a prediction, do not invent trouble, and if the chart shows a calm time, say so.",
         "- Use the periods of childhood only if the question is about childhood.",
         "- When you give a time, write only the period id with .start or .end in braces, like {A3.start} or {T5.end}. The date "
         "is filled in later. Never write a date, month or year yourself, never name an id outside braces, and never use "
@@ -129,7 +132,7 @@ def build_past_prompt(facts: dict, question: str, categories: list) -> str:
 
 
 def check_past(raw: str, facts: dict) -> None:
-    """Raises ValueError if a past answer points to a time after today."""
+    """Raises ValueError if a free answer points to a time after today."""
     periods = known_periods(facts)
     for name, edge in re.findall(r"\{\s*([APT]\d+)\.(start|end)\s*\}", raw):
         if name in periods and periods[name][edge] > facts["today"]:
@@ -169,7 +172,7 @@ def result(raw: str, facts: dict, categories: list, past_only: bool = False) -> 
 def answer(client, model: str, birth: dict, question: str, categories: list, past_only: bool = False) -> dict:
     """client already carries its timeout. Same keys as chat_engine() returns."""
     facts = facts_for(birth, question, past_only)
-    build = build_past_prompt if past_only else build_app_prompt
+    build = build_now_prompt if past_only else build_app_prompt
     response = client.chat.completions.create(
         model=model,
         messages=[{"role": "user", "content": build(facts, question, categories)}],

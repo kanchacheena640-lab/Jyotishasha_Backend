@@ -1,4 +1,4 @@
-"""Ek Sawal Challenge: one free answer about the past, then a pack of five questions about anything.
+"""Ek Sawal Challenge: one free answer about life until today, then a pack of five questions about anything.
 
 A deep answer takes up to a minute, so it is written on a thread and the page or app polls for it. The question is
 counted in the same transaction that stores the answer: no answer, nothing used, also if the server restarts midway.
@@ -101,7 +101,7 @@ def _generate(birth: dict, question: str, past_only: bool) -> dict:
     facts = asknow_desk.facts_for(birth, question, past_only)
     categories = get_active_category_names() or ["Other"]
     db.session.remove()  # no database connection is held while the AI writes
-    build = asknow_desk.build_past_prompt if past_only else asknow_desk.build_app_prompt
+    build = asknow_desk.build_now_prompt if past_only else asknow_desk.build_app_prompt
     prompt = build(facts, question, categories)
     raw, _ = desk._complete(prompt, FIRST_TRY_SECONDS)
     try:
