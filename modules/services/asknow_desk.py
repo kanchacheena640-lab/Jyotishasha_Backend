@@ -18,6 +18,8 @@ from modules.consult_desk.topics import detect_topic
 logger = logging.getLogger("chat_engine")
 
 DISCLAIMER = "This answer is for astrological guidance only."
+HIT = ("Every sentence must hit: name the exact matter and how it shows in their day, so that they feel it is about them. "
+       "Cut everything else. ")
 REASON_LABEL = {"hi": "ग्रहों का कारण", "hinglish": "Grahon ka karan", "en": "Why the planets say so"}
 
 
@@ -39,7 +41,8 @@ def facts_for(birth: dict, question: str, past_only: bool = False) -> dict:
     return facts
 
 
-def build_app_prompt(facts: dict, question: str, categories: list) -> str:
+def build_app_prompt(facts: dict, question: str, categories: list, short: bool = False) -> str:
+    """short: for the app, where one screen must be enough."""
     return "\n".join([
         "You are a senior Vedic (Parashari) astrologer. A person has asked you one question in an app and reads your "
         "answer on a phone.",
@@ -50,10 +53,10 @@ def build_app_prompt(facts: dict, question: str, categories: list) -> str:
         "ANSWER: two parts only",
         "1. say_to_client: the first sentence answers the question itself (yes, no, when or what). Then only what they "
         "need: what will happen, when, and what to do. If they ask when, give the strongest period and, if there is one, "
-        "a second. 50 to 110 words. Speak to them directly. No greeting, praise, general advice, astrology terms or "
+        f"a second. {'25 to 50' if short else '50 to 110'} words. {HIT if short else ''}Speak to them directly. No greeting, praise, general advice, astrology terms or "
         "repetition. Give a remedy only if they ask for one: simple, low cost and safe.",
         "2. planetary_reason: the one to three strongest placements, dasha periods or transits that cause this result, "
-        "including one that goes against it if it matters. 1 to 3 short sentences.",
+        + ("in one short sentence." if short else "including one that goes against it if it matters. 1 to 3 short sentences."),
         "",
         "RULES",
         *SAFETY,
@@ -98,7 +101,7 @@ def _opening(question: str) -> str:
 _SAME_DATE = re.compile(r"\b(\d{2}-\d{2}-\d{4})(?:\s*,\s*|\s+(?:और|व|and|aur)\s+)\1\b")
 
 
-def build_now_prompt(facts: dict, question: str, categories: list) -> str:
+def build_now_prompt(facts: dict, question: str, categories: list, short: bool = False) -> str:
     """The free question: what the chart alone tells about the person's life until today, so they can check it themselves."""
     return "\n".join([
         "You are a senior Vedic (Parashari) astrologer. A person has asked you one question and reads your answer on a "
@@ -116,12 +119,13 @@ def build_now_prompt(facts: dict, question: str, categories: list) -> str:
         "ANSWER: three parts",
         "1. say_to_client: one or two short sentences that answer only the question asked, with one time at most. "
         + _opening(question),
-        "2. points: two or three, the strongest first (only one if the chart shows only one). area is one to three words: the "
-        "matter in it (work, money, marriage, family, health, mind...). what is 25 to 45 words: what exactly went or goes "
+        f"2. points: {'one or two' if short else 'two or three'}, the strongest first (only one if the chart shows only one). area is "
+        "one to three words: the matter in it (work, money, marriage, family, health, mind...). what is "
+        f"{'15 to 25' if short else '25 to 45'} words: {HIT if short else ''}what exactly went or goes "
         "wrong (for the last months also what went well), how the person notices it in daily life, since when or from when to "
         "when, and the reason behind it in plain words. If they ask about one matter, every point is about that matter.",
-        "3. planetary_reason: the placements, dasha periods or transits behind these points, in the same order. 2 to 4 "
-        "short sentences, with a time only if it is not in the points already.",
+        "3. planetary_reason: the placements, dasha periods or transits behind these points, in the same order. "
+        f"{'One short sentence' if short else '2 to 4 short sentences'}, with a time only if it is not in the points already.",
         "Speak to them directly. No greeting, praise, advice or repetition, and no astrology terms in the first two parts.",
         "",
         "RULES",

@@ -11,6 +11,11 @@ class AskFreeUse(db.Model):
     person_key = db.Column(db.String(64), nullable=False, unique=True)
     channel = db.Column(db.String(8), nullable=False)  # "web" | "app"
     created_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
+    # App only: did the answer match, and the one more try after the birth details were corrected.
+    birth_key = db.Column(db.String(64), nullable=True)  # hash of the details the answer was made from
+    verdict = db.Column(db.String(3), nullable=True)  # "yes" | "no"
+    retried_at = db.Column(db.DateTime, nullable=True)
+    retry_verdict = db.Column(db.String(3), nullable=True)
 
 
 class AskStreak(db.Model):
@@ -21,6 +26,8 @@ class AskStreak(db.Model):
     days = db.Column(db.Integer, nullable=False, default=0)  # 1 to 7
     last_day = db.Column(db.Date, nullable=False)  # the user's own calendar day
     reward_until = db.Column(db.DateTime, nullable=True)  # UTC; an unused earned question, never more than one
+    shares = db.Column(db.Integer, nullable=False, default=0, server_default="0")  # days of this streak with a share, 0 to 2
+    last_share = db.Column(db.Date, nullable=True)
 
 
 class AskVisitStep(db.Model):

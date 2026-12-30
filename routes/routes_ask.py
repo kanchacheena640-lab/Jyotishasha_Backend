@@ -3,9 +3,10 @@
   POST /api/ask/code           {email, language}     send the 6-digit code (website)
   POST /api/ask/login          {email, code}         -> token for the header X-Ask-Token (website)
   POST /api/ask/google         {credential}          -> the same token, for a Google sign-in (website)
-  POST /api/ask/streak         {day}                 the app showed today's horoscope or Panchang
+  POST /api/ask/streak         {day, shared}         the app showed today's horoscope or Panchang, or shared a card
+  POST /api/ask/verdict        {matched}             did the app's free answer match? "no" opens one more try
   GET  /api/ask/status                               free question left? questions left in the pack?
-  POST /api/ask/question       {request_id, birth, question}  starts the answer
+  POST /api/ask/question       {request_id, birth, question, retry}  starts the answer
   GET  /api/ask/answer/<request_id>                  running | done | failed
   POST /api/ask/pack/order                           Razorpay order for 5 questions, Rs 99 (website)
   POST /api/ask/pack/verify    {order_id, payment_id, razorpay_signature}
@@ -22,7 +23,7 @@ from functools import wraps
 from flask import Blueprint, jsonify, request
 from flask_jwt_extended import get_jwt_identity, verify_jwt_in_request
 
-from modules.ask_question import funnel, service, streak, web_login
+from modules.ask_question import free_once, funnel, service, streak, web_login
 from modules.consult_desk.mail import valid_email
 from modules.reviews import rate_limit
 from modules.services import chat_pack_service
@@ -147,10 +148,21 @@ def ask_status(user_id, channel):
 @routes_ask.route("/api/ask/streak", methods=["POST"])
 @signed_in
 def ask_streak(user_id, channel):
-    day = _body().get("day")
+    data = _body()
+    day = data.get("day")
     if channel == "app":  # the streak is the app's
-        streak.mark(user_id, streak.user_day(day))
+        streak.mark(user_id, streak.user_day(day), shared=data.get("shared") is True)
     return jsonify(_status(user_id, day)), 200
+
+
+@routes_ask.route("/api/ask/verdict", methods=["POST"])
+@signed_in
+def ask_verdict(user_id, channel):
+    matched = _body().get("matched")
+    if channel != "app" or not isinstance(matched, bool):
+        return _error("bad_verdict", 400)
+    free_once.set_verdict(user_id, matched)
+    return jsonify({"success": True, **service.status(user_id)}), 200
 
 
 @routes_ask.route("/api/ask/question", methods=["POST"])
@@ -167,7 +179,7 @@ def ask_question(user_id, channel):
     if not rate_limit.allow("ask-question", str(user_id), 20, 3600):
         return _error("busy", 429)
     try:
-        state = service.start(user_id, request_id, birth, question, channel)
+        state = service.start(user_id, request_id, birth, question, channel, retry=data.get("retry") is True)
     except service.AskError as exc:
         return _error(exc.code, exc.status)
     return jsonify({"success": True, "status": state}), 202

@@ -32,6 +32,7 @@ logger = logging.getLogger("ask_question")
 FIRST_TRY_SECONDS = 100
 TOTAL_SECONDS = 165  # below STALE_PENDING, so a slow answer is never started twice
 MAX_RUNNING = 12
+FREE_SOURCES = ("free", "retry")  # both tell only about life until today
 
 
 class AskError(Exception):
@@ -51,6 +52,7 @@ def status(user_id: int) -> dict:
     """remaining = bought questions + the one earned by a streak ("reward")."""
     reward = 1 if streak.has_reward(db.session.get(AskStreak, user_id)) else 0
     return {"free_available": not free_once.used(user_id), "reward": reward,
+            "free_retry": free_once.can_retry(user_id),
             "remaining": int(get_pack_status(user_id)["remaining"] or 0) + reward}
 
 
@@ -59,18 +61,24 @@ def _running(**filters) -> int:
         AskNowRequest.updated_at > datetime.utcnow() - STALE_PENDING).count()
 
 
-def start(user_id: int, request_id: str, birth: dict, question: str, channel: str) -> str:
+def start(user_id: int, request_id: str, birth: dict, question: str, channel: str, retry: bool = False) -> str:
     """"running", or "done" if this very question was already answered. The earned question goes first (it has a last date),
     then the pack, then the free one."""
     existing = AskNowRequest.query.filter_by(user_id=user_id, request_id=request_id).first()
     if existing is None:
         now = status(user_id)
         source = "reward" if now["reward"] else "pack" if now["remaining"] > 0 else "free"
+        if retry:  # asked for by name, so it never takes a paid question instead
+            if channel != "app" or not now["free_retry"]:
+                raise AskError("payment_required", 402)
+            if free_once.same_birth(user_id, birth):
+                raise AskError("same_birth", 409)
+            source = "retry"
         if source == "free" and not now["free_available"]:
             raise AskError("payment_required", 402)
         if _running(user_id=user_id):
             raise AskError("in_progress", 409)
-        if source == "free" and free_once.used_today_by_everyone() >= free_daily_limit():
+        if source in FREE_SOURCES and free_once.used_today_by_everyone() >= free_daily_limit():
             raise AskError("free_limit_today", 429)
         if _running() >= MAX_RUNNING:
             raise AskError("busy", 503)
@@ -95,14 +103,14 @@ def read(user_id: int, request_id: str) -> dict:
     return {"status": "failed" if stale else "running"}
 
 
-def _generate(birth: dict, question: str, past_only: bool) -> dict:
+def _generate(birth: dict, question: str, past_only: bool, short: bool = False) -> dict:
     """One more try if the AI's answer breaks a rule (a made-up period, a future date in a past answer)."""
     started = time.monotonic()
     facts = asknow_desk.facts_for(birth, question, past_only)
     categories = get_active_category_names() or ["Other"]
     db.session.remove()  # no database connection is held while the AI writes
     build = asknow_desk.build_now_prompt if past_only else asknow_desk.build_app_prompt
-    prompt = build(facts, question, categories)
+    prompt = build(facts, question, categories, short)
     raw, _ = desk._complete(prompt, FIRST_TRY_SECONDS)
     try:
         return asknow_desk.result(raw, facts, categories, past_only)
@@ -115,9 +123,11 @@ def _generate(birth: dict, question: str, past_only: bool) -> dict:
         return asknow_desk.result(raw, facts, categories, past_only)
 
 
-def _count_and_store(user_id: int, request_id: str, source: str, channel: str, payload: dict) -> None:
+def _count_and_store(user_id: int, request_id: str, source: str, channel: str, payload: dict, birth: dict) -> None:
     if source == "free":
-        free_once.claim(user_id, channel, commit=False)
+        free_once.claim(user_id, channel, commit=False, birth=birth)
+    elif source == "retry":
+        free_once.use_retry(user_id)
     elif source != "reward" or not streak.use_reward(user_id):
         # Same order as get_active_pack: the newest pack that still has a question.
         pack = next((p for p in ChatPack.query.filter_by(user_id=user_id, status="success").order_by(ChatPack.id.desc())
@@ -138,11 +148,11 @@ def _run(app, user_id: int, request_id: str, birth: dict, question: str, source:
     with app.app_context():
         _emit_asknow_event(event_name="asknow_question_submitted", source=source)
         try:
-            out = _generate(birth, question, past_only=source == "free")
+            out = _generate(birth, question, past_only=source in FREE_SOURCES, short=channel == "app")
             category = out["concern_category"]
-            payload = {"answer": out["answer"], "source": source, "asks_future": out.get("asks_future", False),
+            payload = {"answer": out["answer"], "source": "free" if source in FREE_SOURCES else source, "retry": source == "retry", "asks_future": out.get("asks_future", False),
                        "suggested_report": suggested_report(category)}
-            _count_and_store(user_id, request_id, source, channel, payload)
+            _count_and_store(user_id, request_id, source, channel, payload, birth)
         except Exception as exc:
             logger.error("ask question failed: %s", type(exc).__name__)
             db.session.rollback()
