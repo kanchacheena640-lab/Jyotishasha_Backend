@@ -34,7 +34,7 @@ Endpoints:
   POST   /admin/api/audiences/preview          -- resolve criteria BEFORE saving
 
 This file never imports get_moon_longitude_lahiri()/
-calculate_vimshottari_dasha()/swisseph/transit_engine/smart_transit_engine
+calculate_vimshottari_dasha()/jyotish_sky/transit_engine/smart_transit_engine
 or personalization_engine.get_users_for_transit() -- every membership
 resolution goes through modules/services/admin_users_service.py::
 list_users(), the SAME function GET /admin/api/users itself calls.

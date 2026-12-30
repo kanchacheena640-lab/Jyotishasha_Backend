@@ -30,7 +30,7 @@ Two proof strategies used throughout:
 
 from datetime import datetime, timedelta
 
-import swisseph as swe
+import jyotish_sky as sky
 
 from full_kundali_api import (
     calculate_planet_positions,
@@ -73,21 +73,19 @@ def _legacy_utc_time(dob, tob):
 
 def _legacy_moon_degree(dob, tob):
     utc_dt = _legacy_utc_time(dob, tob)
-    jd_ut = swe.julday(utc_dt.year, utc_dt.month, utc_dt.day,
+    jd_ut = sky.julian_day(utc_dt.year, utc_dt.month, utc_dt.day,
                         utc_dt.hour + utc_dt.minute / 60.0)
-    moon_long = swe.calc_ut(jd_ut, swe.MOON)[0][0]
-    ayanamsa = swe.get_ayanamsa_ut(jd_ut)
+    moon_long = sky.tropical_longitude(jd_ut, sky.MOON)
+    ayanamsa = sky.ayanamsa(jd_ut)
     return (moon_long - ayanamsa) % 360
 
 
 def _legacy_lagna_degree(dob, tob, lat, lon):
     utc_dt = _legacy_utc_time(dob, tob)
-    jd_ut = swe.julday(utc_dt.year, utc_dt.month, utc_dt.day,
+    jd_ut = sky.julian_day(utc_dt.year, utc_dt.month, utc_dt.day,
                         utc_dt.hour + utc_dt.minute / 60.0)
-    swe.set_sid_mode(swe.SIDM_LAHIRI)
-    cusps, ascmc = swe.houses(jd_ut, float(lat), float(lon), b'P')
-    tropical_lagna = ascmc[0]
-    ayanamsa = swe.get_ayanamsa(jd_ut)
+    tropical_lagna = sky.tropical_ascendant(jd_ut, float(lat), float(lon))
+    ayanamsa = sky.ayanamsa(jd_ut)
     return (tropical_lagna - ayanamsa) % 360
 
 
@@ -212,17 +210,17 @@ rollover_moon = next(p for p in rollover_planets if p["name"] == "Moon")
 rollover_moon_lahiri = get_moon_longitude_lahiri(ROLLOVER_DOB, ROLLOVER_TOB, *NEW_YORK)
 
 # TRUE computation: UTC is 1990-01-16 04:30 (correct rolled-over date).
-true_rollover_jd = swe.julday(1990, 1, 16, 4 + 30 / 60.0)
-true_rollover_moon_long = swe.calc_ut(true_rollover_jd, swe.MOON)[0][0]
-true_rollover_ayanamsa = swe.get_ayanamsa_ut(true_rollover_jd)
+true_rollover_jd = sky.julian_day(1990, 1, 16, 4 + 30 / 60.0)
+true_rollover_moon_long = sky.tropical_longitude(true_rollover_jd, sky.MOON)
+true_rollover_ayanamsa = sky.ayanamsa(true_rollover_jd)
 true_rollover_moon_deg = (true_rollover_moon_long - true_rollover_ayanamsa) % 360
 
 # WRONG (subtle-bug) computation: correct UTC hour (04:30) but the
 # ORIGINAL local calendar date (1990-01-15) -- i.e. failing to roll
 # the date over. This must NOT match the actual engine's output.
-wrong_jd = swe.julday(1990, 1, 15, 4 + 30 / 60.0)
-wrong_moon_long = swe.calc_ut(wrong_jd, swe.MOON)[0][0]
-wrong_ayanamsa = swe.get_ayanamsa_ut(wrong_jd)
+wrong_jd = sky.julian_day(1990, 1, 15, 4 + 30 / 60.0)
+wrong_moon_long = sky.tropical_longitude(wrong_jd, sky.MOON)
+wrong_ayanamsa = sky.ayanamsa(wrong_jd)
 wrong_moon_deg = (wrong_moon_long - wrong_ayanamsa) % 360
 
 check("UTC rollover: engine's moon_longitude_lahiri matches the TRUE rolled-over UTC date (1990-01-16)",
@@ -288,7 +286,7 @@ check("calculate_full_kundali (New York) rashi == Aries (matches corrected lower
 
 # ---------------------------------------------------------------------
 # 8. Ascendant coordinates preserved -- customer lat/lon, not a
-#    timezone/location-derived substitute, still drives swe.houses().
+#    timezone/location-derived substitute, still drives sky.tropical_ascendant().
 #    Same UTC instant (India fixture), different real coordinates ->
 #    different Lagna, proving lat/lon is not being overridden/ignored.
 # ---------------------------------------------------------------------

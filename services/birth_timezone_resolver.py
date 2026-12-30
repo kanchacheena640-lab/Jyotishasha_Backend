@@ -18,8 +18,8 @@ Two small, pure functions:
 
 SCOPE (T1/T2 -- read this before extending this file):
     This module answers exactly one question: "given this birth data,
-    what is the correct UTC instant?" It has NO knowledge of Swiss
-    Ephemeris, planets, Lagna, Moon, houses, or Dasha, and must never
+    what is the correct UTC instant?" It has NO knowledge of the
+    ephemeris, planets, Lagna, Moon, houses, or Dasha, and must never
     gain any -- see Section 20 of the governing audit/design task.
     full_kundali_api.py::calculate_planet_positions()/get_moon_
     longitude_lahiri() are NOT modified to call this module yet (that
@@ -238,7 +238,7 @@ def resolve_birth_utc_datetime(dob, tob, lat, lon) -> datetime:
     naive -- deliberate: a naive result would silently re-introduce
     exactly the ambiguity this module exists to eliminate. A future
     T3 integration converts this explicitly into whatever shape
-    swe.julday()/full_kundali_api.py's own helpers expect; that
+    jyotish_sky.julian_day()/full_kundali_api.py's own helpers expect; that
     conversion is out of this module's own responsibility).
 
     Failure contract (never silently resolved, never a guessed

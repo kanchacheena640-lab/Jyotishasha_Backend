@@ -1,37 +1,18 @@
 # transit_engine.py
 # Current + next 12 rashi transits with motion, IST based
 
-import swisseph as swe
 import datetime
 from datetime import timedelta
 import pytz
 
-from lahiri_mode import ensure_lahiri_mode
-
-# Swiss Ephemeris setup
-swe.set_ephe_path('/usr/share/ephe')
-swe.set_sid_mode(swe.SIDM_LAHIRI)
-# U4C.2B -- the two lines above remain (ephemeris path + sidereal mode)
-# but are no longer SUFFICIENT on their own: they only protect the
-# thread that performs this import (U4C.2A proved swe.set_sid_mode() is
-# THREAD-LOCAL). Every function below that actually calls swe.calc_ut()/
-# swe.get_ayanamsa_ut() now calls ensure_lahiri_mode() itself,
-# immediately before that call, so it is correct on ANY thread --
-# never dependent on this import having already run on the same
-# thread. Kept here anyway so a bare `import transit_engine` with no
-# calculation at all still leaves the importing thread in the
-# historically-expected state.
+import jyotish_sky as sky
 
 RASHIS = [
     "Aries","Taurus","Gemini","Cancer","Leo","Virgo",
     "Libra","Scorpio","Sagittarius","Capricorn","Aquarius","Pisces"
 ]
 
-PLANET_IDS = {
-    0:'Sun', 1:'Moon', 2:'Mercury', 3:'Venus', 4:'Mars',
-    5:'Jupiter', 6:'Saturn', swe.MEAN_NODE:'Rahu'
-}
-NAME_TO_ID = {v:k for k,v in PLANET_IDS.items()}
+PLANETS = (sky.SUN, sky.MOON, sky.MERCURY, sky.VENUS, sky.MARS, sky.JUPITER, sky.SATURN, sky.RAHU)
 
 def _ist_now():
     return datetime.datetime.now(pytz.timezone("Asia/Kolkata"))
@@ -39,84 +20,52 @@ def _ist_now():
 def _to_julday_utc(dt_any_tz: datetime.datetime) -> float:
     dt_utc = dt_any_tz.astimezone(pytz.UTC)
     hour = dt_utc.hour + dt_utc.minute/60.0 + dt_utc.second/3600.0
-    return swe.julday(dt_utc.year, dt_utc.month, dt_utc.day, hour)
+    return sky.julian_day(dt_utc.year, dt_utc.month, dt_utc.day, hour)
 
 def _rashi_from_sidereal_lon(sid_lon: float) -> str:
     return RASHIS[int(sid_lon // 30) % 12]
 
-def get_current_positions():
-    ensure_lahiri_mode()  # U4C.2B -- establish Lahiri on THIS thread, every call
-    now_ist = _ist_now()
-    jd = _to_julday_utc(now_ist)
-    ay = swe.get_ayanamsa_ut(jd)
+def _transit_longitude(jd: float, planet_name: str) -> float:
+    """Nirayana longitude as the transit pages use it (tropical minus ayanamsa)."""
+    if planet_name == "Ketu":
+        return (_transit_longitude(jd, "Rahu") + 180.0) % 360
+    return (sky.tropical_longitude(jd, planet_name) - sky.ayanamsa(jd)) % 360
 
-    out = {}
-    for pid, name in PLANET_IDS.items():
-        res, _ = swe.calc_ut(jd, pid)
-        lon = res[0]
-        speed = res[3] if len(res) > 3 else 0.0
-        sid_lon = (lon - ay) % 360
-        out[name] = {
-            "rashi": _rashi_from_sidereal_lon(sid_lon),
-            "degree": round(sid_lon % 30, 2),
-            "motion": "Retrograde" if speed < 0 else "Direct"
-        }
-
-    rahu_sid = (swe.calc_ut(jd, swe.MEAN_NODE)[0][0] - ay) % 360
-    ketu_sid = (rahu_sid + 180.0) % 360
-    out["Ketu"] = {
-        "rashi": _rashi_from_sidereal_lon(ketu_sid),
-        "degree": round(ketu_sid % 30, 2),
-        "motion": "Retrograde"
+def position_at(jd: float, planet_name: str) -> dict:
+    """Rashi, degree and motion of one graha at a Julian day (UT)."""
+    sid_lon = _transit_longitude(jd, planet_name)
+    retrograde = planet_name == "Ketu" or sky.is_retrograde(jd, planet_name)
+    return {
+        "rashi": _rashi_from_sidereal_lon(sid_lon),
+        "degree": round(sid_lon % 30, 2),
+        "motion": "Retrograde" if retrograde else "Direct"
     }
 
+def positions_at(jd: float) -> dict:
+    """position_at() for all nine grahas."""
+    return {name: position_at(jd, name) for name in PLANETS + ("Ketu",)}
+
+def get_current_positions():
+    now_ist = _ist_now()
     return {
         "timestamp_ist": now_ist.strftime("%Y-%m-%d %H:%M:%S IST"),
-        "positions": out
+        "positions": positions_at(_to_julday_utc(now_ist))
     }
 
 def _planet_rashi_on_day(planet_name: str, day_ist: datetime.datetime) -> str:
     # U4C.1 -- despite the name (kept unchanged for backward compatibility
     # with existing callers, e.g. services/festivals/holi_rashi_tips.py),
     # this accepts ANY aware instant, not just an IST midnight -- it is
-    # the exact same Lahiri/Swiss-Ephemeris primitive get_current_
+    # the exact same Lahiri primitive get_current_
     # positions() itself uses, and is now also the sign oracle
     # _bisect_boundary() below calls at sub-day precision. No astrology
     # math lives anywhere else; a corrected ingress date is purely a
     # narrower search for WHEN this unchanged calculation flips sign.
-    #
-    # U4C.2B -- this is one of the two lowest-level primitives that
-    # actually calls swe.calc_ut()/swe.get_ayanamsa_ut() in this file
-    # (the other is get_current_positions() above); EVERY other
-    # function in this module (_bisect_boundary, _find_sign_boundaries,
-    # _get_rashi_transits, get_current_sign_residency,
-    # _nearest_boundary_from, get_next_12_rashi_segments, ...) routes
-    # through this one or _planet_motion_on_day() below, so guarding
-    # these two protects the entire file's public surface without
-    # scattering the guard across every caller.
-    ensure_lahiri_mode()
-    jd = _to_julday_utc(day_ist)
-    ay = swe.get_ayanamsa_ut(jd)
-    if planet_name == "Ketu":
-        rahu_sid = (swe.calc_ut(jd, swe.MEAN_NODE)[0][0] - ay) % 360
-        sid = (rahu_sid + 180.0) % 360
-    else:
-        pid = swe.MEAN_NODE if planet_name == "Rahu" else NAME_TO_ID[planet_name]
-        sid = (swe.calc_ut(jd, pid)[0][0] - ay) % 360
+    sid = _transit_longitude(_to_julday_utc(day_ist), planet_name)
     return _rashi_from_sidereal_lon(sid)
 
 def _planet_motion_on_day(planet_name: str, day_ist: datetime.datetime) -> str:
-    # U4C.2B -- retrograde speed itself is unaffected by ayanamsa (a
-    # constant offset doesn't change a rate of change), so this call
-    # was never actually vulnerable to the U4C.2A bug -- guarded anyway
-    # for consistency with every other swe.calc_ut() entry point in
-    # this file, and in case a future change ever makes this function
-    # sidereal-position-dependent.
-    ensure_lahiri_mode()
-    jd = _to_julday_utc(day_ist)
-    pid = swe.MEAN_NODE if planet_name in ("Rahu", "Ketu") else NAME_TO_ID[planet_name]
-    speed = swe.calc_ut(jd, pid)[0][3]
-    return "Retrograde" if speed < 0 else "Direct"
+    return position_at(_to_julday_utc(day_ist), planet_name)["motion"]
 
 # ---------------------------------------------------------------
 # U4C.1 -- CANONICAL INGRESS-BOUNDARY DETECTION
@@ -193,7 +142,7 @@ def _find_sign_boundaries(planet_name: str, count: int, direction: str = "forwar
     residency() below deliberately does NOT reuse this anchor -- see
     its own docstring (U4C.2) for why a midnight anchor is wrong for
     "which segment contains the live instant right now"."""
-    if planet_name not in NAME_TO_ID and planet_name not in ("Rahu", "Ketu"):
+    if planet_name not in PLANETS + ("Ketu",):
         raise ValueError(f"Invalid planet: {planet_name}")
     if direction not in ("forward", "backward"):
         raise ValueError("direction must be 'forward' or 'backward'")
@@ -349,7 +298,7 @@ def get_current_sign_residency(planet_name: str, as_of: datetime.datetime = None
     Returns None if a bounding boundary could not be found on either
     side within the 40-year cap (should not happen in practice for any
     of the 9 tracked planets)."""
-    if planet_name not in NAME_TO_ID and planet_name not in ("Rahu", "Ketu"):
+    if planet_name not in PLANETS + ("Ketu",):
         raise ValueError(f"Invalid planet: {planet_name}")
     ist = pytz.timezone("Asia/Kolkata")
     live_instant = as_of or _ist_now()

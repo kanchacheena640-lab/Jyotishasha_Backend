@@ -206,7 +206,7 @@ from modules.services.static_astrology_extractor import (
 )
 # U4B.2 -- the ONE authoritative Sade Sati rule (U4B.1) and current-
 # Saturn resolver. This file NEVER imports get_moon_longitude_lahiri(),
-# calculate_vimshottari_dasha(), calculate_full_kundali(), swisseph, or
+# calculate_vimshottari_dasha(), calculate_full_kundali(), jyotish_sky, or
 # smart_transit_engine/transit_engine directly -- resolve_current_saturn_sign()
 # is the ONLY sanctioned way this module ever learns "what sign is
 # Saturn in right now", and classify_sade_sati() is the ONLY sanctioned
@@ -227,7 +227,7 @@ from services.current_saturn_resolver import resolve_current_saturn_sign
 # (services/current_transit_resolver.py, itself a thin wrapper over
 # transit_engine.get_current_positions() -- U4C.0-U4C.2B's frozen,
 # Lahiri-thread-safe canonical transit engine). This file still never
-# imports swisseph, transit_engine, or smart_transit_engine directly --
+# imports jyotish_sky, transit_engine, or smart_transit_engine directly --
 # calculate_house() and resolve_current_transit_snapshot() are the ONLY
 # sanctioned ways it ever learns "what house is a planet currently
 # transiting" / "what sign is a planet currently in".

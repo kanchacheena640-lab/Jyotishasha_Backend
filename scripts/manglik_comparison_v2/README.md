@@ -7,17 +7,16 @@ fields remain untouched. No complete Kundali or Yog/Kaal Sarp evaluation runs.
 ## Source isolation
 
 `provenance.json` identifies production commit `94e6741` by full commit ID and
-SHA-256 hashes. `manglik.py`, `birth_timezone.py`, and `lahiri.py` are byte-for-byte
-copies from that commit. `positions.py` contains exact AST source segments for
-the production chart functions and their constant tables. The loader verifies
+SHA-256 hashes. `manglik.py` and `birth_timezone.py` are byte-for-byte copies from
+that commit. `positions.py` contains the production chart functions and their
+constant tables; since 30-12-2026 it takes positions from the live `jyotish_sky.py`
+(Astronomy Engine), as production does. The loader verifies
 hashes before execution and injects only their pinned dependencies. It never
 imports the working tree's `full_kundali_api`, `services`, or application modules.
 Tests verify the copies directly against Git, including chart function ASTs.
 
-Swiss Ephemeris uses its normal runtime configuration as in the production
-entry point. Before interpreting real-data comparisons, match production's
-Python dependencies, Swiss Ephemeris version and ephemeris assets/configuration.
-Source equivalence alone does not establish runtime asset equivalence.
+Before interpreting real-data comparisons, match production's Python
+dependencies, including the `astronomy-engine` version.
 
 ## Input and command
 

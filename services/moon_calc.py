@@ -4,25 +4,15 @@
 # Used in: Panchang API, Vrat logic, Event alerts
 # ============================================================
 
-import swisseph as swe
 from datetime import datetime, timedelta
 
-# ------------------------------------------------------------
-# SET EPHEMERIS PATH (Ensure ./ephe folder exists)
-# ------------------------------------------------------------
-swe.set_ephe_path("./ephe")
+import jyotish_sky as sky
 
 
 def _convert_jd_to_local_datetime(jd, tz_offset):
     """Convert Julian Day to localized datetime."""
-    y, mo, d, ut = swe.revjul(jd)
-
-    hour = int(ut)
-    minute = int((ut - hour) * 60)
-    second = int((((ut - hour) * 60) - minute) * 60)
-
-    utc_dt = datetime(y, mo, d, hour, minute, second)
-    return utc_dt + timedelta(hours=tz_offset)
+    utc_dt = datetime(2000, 1, 1, 12) + timedelta(days=jd - 2451545.0)
+    return utc_dt.replace(microsecond=0) + timedelta(hours=tz_offset)
 
 
 def get_moon_rise_set(date_obj, lat, lon, tz_offset=5.5):
@@ -44,46 +34,13 @@ def get_moon_rise_set(date_obj, lat, lon, tz_offset=5.5):
     """
 
     try:
-        jd_ut = swe.julday(date_obj.year, date_obj.month, date_obj.day, 0.0) - (tz_offset / 24.0)
+        jd_ut = sky.julian_day(date_obj.year, date_obj.month, date_obj.day, 0.0) - (tz_offset / 24.0)
 
-        geopos = (lon, lat, 0)
-
+        rise, set_ = sky.next_moonrise_and_moonset(jd_ut, lat, lon)
         result = {
-            "moonrise": None,
-            "moonset": None
+            name: _convert_jd_to_local_datetime(jd, tz_offset).strftime("%I:%M %p") if jd else None
+            for name, jd in (("moonrise", rise), ("moonset", set_))
         }
-
-        # 🌙 MOONRISE
-        retflag_rise, tret_rise = swe.rise_trans(
-            jd_ut,
-            swe.MOON,
-            swe.CALC_RISE,
-            geopos,
-            1013.25,
-            15
-        )
-
-        if retflag_rise >= 0:
-            rise_dt = _convert_jd_to_local_datetime(
-                tret_rise[0], tz_offset
-            )
-            result["moonrise"] = rise_dt.strftime("%I:%M %p")
-
-        # 🌙 MOONSET
-        retflag_set, tret_set = swe.rise_trans(
-            jd_ut,
-            swe.MOON,
-            swe.CALC_SET,
-            geopos,
-            1013.25,
-            15
-        )
-
-        if retflag_set >= 0:
-            set_dt = _convert_jd_to_local_datetime(
-                tret_set[0], tz_offset
-            )
-            result["moonset"] = set_dt.strftime("%I:%M %p")
 
         return result
 

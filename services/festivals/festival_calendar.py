@@ -37,11 +37,10 @@ from datetime import date, datetime, timedelta
 from functools import lru_cache
 from zoneinfo import ZoneInfo
 
-import swisseph as swe
+import jyotish_sky as sky
 from astral import Observer
 from astral.moon import moonrise as astral_moonrise
 
-from lahiri_mode import ensure_lahiri_mode
 from services.astro_core import _tithi_number_at
 from services.lunar_month_engine import HINDU_MONTHS, get_amanta_month
 from services.sun_calc import calculate_sunrise_sunset
@@ -188,10 +187,9 @@ def _tithi_bounds(dt_ist, tithi):
 
 
 def _sun_sidereal(dt_ist):
-    ensure_lahiri_mode()
     utc = dt_ist - timedelta(hours=5, minutes=30)
-    jd = swe.julday(utc.year, utc.month, utc.day, utc.hour + utc.minute / 60 + utc.second / 3600)
-    return swe.calc_ut(jd, swe.SUN, swe.FLG_SIDEREAL | swe.FLG_SWIEPH)[0][0] % 360
+    jd = sky.julian_day(utc.year, utc.month, utc.day, utc.hour + utc.minute / 60 + utc.second / 3600)
+    return sky.sidereal_longitude(jd, sky.SUN)
 
 
 def _makar_sankranti(year, place):

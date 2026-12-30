@@ -76,8 +76,10 @@ class TransitMasterMatchesEngine(unittest.TestCase):
                 if e["type"] != "ingress" or not e["ist"].startswith("2027"):
                     continue
                 at = datetime.strptime(e["ist"], "%Y-%m-%d %H:%M")
-                before = get_planet_position_on((at - timedelta(minutes=30)).strftime("%Y-%m-%d %H:%M"), planet)
-                after = get_planet_position_on((at + timedelta(minutes=30)).strftime("%Y-%m-%d %H:%M"), planet)
+                # Jupiter and Saturn move so slowly that 10 arc seconds are up to an hour.
+                near = timedelta(minutes=90 if planet in ("Jupiter", "Saturn") else 30)
+                before = get_planet_position_on((at - near).strftime("%Y-%m-%d %H:%M"), planet)
+                after = get_planet_position_on((at + near).strftime("%Y-%m-%d %H:%M"), planet)
                 self.assertEqual((before["rashi"], after["rashi"]), (e["from"], e["to"]), f"{planet} {e['ist']}")
                 checked += 1
         self.assertGreater(checked, 40)

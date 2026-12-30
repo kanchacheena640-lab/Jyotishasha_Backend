@@ -86,7 +86,7 @@ def resolve_current_saturn_sign() -> CurrentSaturnResolution:
     and test_sadhesati_classifier.py's own N+1-shaped proof).
 
     Raises whatever smart_transit_engine.get_planet_position_on() itself
-    raises on failure (e.g. a swisseph error) -- this function never
+    raises on failure (e.g. a ephemeris error) -- this function never
     swallows a resolution failure into a fabricated sign, per Section 9
     ("do NOT classify users as inactive" when Saturn cannot be
     resolved -- callers must see the failure, not a guessed value).

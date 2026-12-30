@@ -20,10 +20,11 @@ import sys
 import types
 
 SOURCE_DIR = Path(__file__).with_name("manglik_comparison_v2")
+SKY_FILE = Path(__file__).resolve().parents[1] / "jyotish_sky.py"  # the live one, not a pinned copy
 APPROVED_COMMIT = "94e6741728b2f234ab46dcb36063611172ed4547"
 ACTIVE = {"Strong", "Partial"}
 STRENGTHS = ACTIVE | {"None", "Cancelled"}
-PINNED_FILES = {"manglik.py", "birth_timezone.py", "lahiri.py", "positions.py"}
+PINNED_FILES = {"manglik.py", "birth_timezone.py", "positions.py"}
 
 
 def verified_sources():
@@ -50,12 +51,11 @@ class ProductionCalculator:
     """Only production chart prerequisites and Manglik evaluator are loaded."""
     def __init__(self):
         sources, self.commit = verified_sources()
-        import swisseph as swe
-        lahiri = load_module("pinned_lahiri", sources["lahiri.py"])
+        sky = load_module("jyotish_sky", SKY_FILE.read_text(encoding="utf-8"))
         timezone = load_module("pinned_timezone", sources["birth_timezone.py"])
         self.birth_error = timezone.BirthTimezoneError
         self.positions = load_module("pinned_positions", sources["positions.py"], {
-            "swe": swe, "ensure_lahiri_mode": lahiri.ensure_lahiri_mode,
+            "sky": sky,
             "resolve_birth_utc_datetime": timezone.resolve_birth_utc_datetime,
         })
         self.engine = load_module("pinned_manglik", sources["manglik.py"])

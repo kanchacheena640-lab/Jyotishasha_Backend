@@ -125,7 +125,7 @@ def _build_dasha_window_summary(kundali: dict, current_maha: dict, current_antar
 
 def _build_transit_facts_summary(transit: dict, lagna_sign: str) -> str:
     """Deterministic per-planet current-transit facts for every graha
-    Swiss Ephemeris already returned (transit_engine.py::
+    the ephemeris already returned (transit_engine.py::
     get_current_positions()), not just Lagna-lord/Saturn/Jupiter --
     plus, where the natal Lagna sign is known, which house from the
     Ascendant each planet is currently transiting (whole-sign offset,

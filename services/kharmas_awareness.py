@@ -30,7 +30,6 @@ import copy
 from contextvars import ContextVar
 from datetime import date, datetime, time, timedelta
 
-from lahiri_mode import ensure_lahiri_mode
 from services.kharmas_engine import (
     IST,
     KHARMAS_NAMES,
@@ -234,7 +233,6 @@ def annotate_muhurat_results(activity, results, lat, lon, language, window_start
     level = POLICY.get(act)
     if level is None:
         return None
-    ensure_lahiri_mode()
     lang = "hi" if language == "hi" else "en"
     lat, lon = float(lat), float(lon)
     tz = place_tz(lat, lon)
