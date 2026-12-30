@@ -101,6 +101,7 @@ from modules.models_user import AppUser, UserDashaTimeline
 from modules.models_premium_subscription import CurrentEntitlement, SubscriptionEvent
 from modules.models_subscription_purchase_mapping import SubscriptionPurchaseMapping
 from modules.subscription.models import Subscription
+from modules.ask_question.models import AskStreak
 from modules.models_chat_pack import ChatPack
 from modules.models_asknow import AskNowOrder
 from modules.models_subscription import SubscriptionOrder
@@ -420,6 +421,9 @@ def delete_account_data(resolved_identity: ResolvedIdentity) -> DeletionResult:
             # (see module docstring for why this differs from
             # SubscriptionEvent's own append-only treatment).
             Subscription.query.filter_by(user_id=users_id).delete(synchronize_session=False)
+
+            # Ask Now streak: keyed by users.id, no foreign key.
+            AskStreak.query.filter_by(user_id=users_id).delete(synchronize_session=False)
 
             db.session.delete(resolved_identity.user)
             user_deleted = True

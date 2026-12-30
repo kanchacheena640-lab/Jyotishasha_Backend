@@ -15,7 +15,8 @@ from datetime import datetime
 from flask import current_app
 
 from extensions import db
-from modules.ask_question import free_once
+from modules.ask_question import free_once, streak
+from modules.ask_question.models import AskStreak
 from modules.consult_desk import service as desk
 from modules.models_asknow_request import AskNowRequest
 from modules.models_chat_pack import ChatPack
@@ -47,7 +48,10 @@ def free_daily_limit() -> int:
 
 
 def status(user_id: int) -> dict:
-    return {"free_available": not free_once.used(user_id), "remaining": int(get_pack_status(user_id)["remaining"] or 0)}
+    """remaining = bought questions + the one earned by a streak ("reward")."""
+    reward = 1 if streak.has_reward(db.session.get(AskStreak, user_id)) else 0
+    return {"free_available": not free_once.used(user_id), "reward": reward,
+            "remaining": int(get_pack_status(user_id)["remaining"] or 0) + reward}
 
 
 def _running(**filters) -> int:
@@ -56,12 +60,13 @@ def _running(**filters) -> int:
 
 
 def start(user_id: int, request_id: str, birth: dict, question: str, channel: str) -> str:
-    """"running", or "done" if this very question was already answered. A pack is used before the free question."""
+    """"running", or "done" if this very question was already answered. The earned question goes first (it has a last date),
+    then the pack, then the free one."""
     existing = AskNowRequest.query.filter_by(user_id=user_id, request_id=request_id).first()
     if existing is None:
         now = status(user_id)
-        source = "pack" if now["remaining"] > 0 else "free"
-        if source == "free" and (not now["free_available"] or (channel == "web" and free_once.birth_used(birth))):
+        source = "reward" if now["reward"] else "pack" if now["remaining"] > 0 else "free"
+        if source == "free" and not now["free_available"]:
             raise AskError("payment_required", 402)
         if _running(user_id=user_id):
             raise AskError("in_progress", 409)
@@ -110,10 +115,10 @@ def _generate(birth: dict, question: str, past_only: bool) -> dict:
         return asknow_desk.result(raw, facts, categories, past_only)
 
 
-def _count_and_store(user_id: int, request_id: str, source: str, channel: str, birth: dict, payload: dict) -> None:
+def _count_and_store(user_id: int, request_id: str, source: str, channel: str, payload: dict) -> None:
     if source == "free":
-        free_once.claim(user_id, channel, commit=False, birth=birth if channel == "web" else None)
-    else:
+        free_once.claim(user_id, channel, commit=False)
+    elif source != "reward" or not streak.use_reward(user_id):
         # Same order as get_active_pack: the newest pack that still has a question.
         pack = next((p for p in ChatPack.query.filter_by(user_id=user_id, status="success").order_by(ChatPack.id.desc())
                      .populate_existing().with_for_update() if p.remaining_questions() > 0), None)
@@ -137,7 +142,7 @@ def _run(app, user_id: int, request_id: str, birth: dict, question: str, source:
             category = out["concern_category"]
             payload = {"answer": out["answer"], "source": source, "asks_future": out.get("asks_future", False),
                        "suggested_report": suggested_report(category)}
-            _count_and_store(user_id, request_id, source, channel, birth, payload)
+            _count_and_store(user_id, request_id, source, channel, payload)
         except Exception as exc:
             logger.error("ask question failed: %s", type(exc).__name__)
             db.session.rollback()

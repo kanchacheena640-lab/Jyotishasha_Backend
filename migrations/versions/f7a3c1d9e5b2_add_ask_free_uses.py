@@ -24,13 +24,14 @@ def upgrade():
         sa.Column("created_at", sa.DateTime(), nullable=False, server_default=sa.func.now()),
     )
     op.create_table(
-        "ask_buyers",
-        sa.Column("user_id", sa.Integer(), sa.ForeignKey("users.id"), primary_key=True),
-        sa.Column("contact", sa.String(120), nullable=False),
-        sa.Column("created_at", sa.DateTime(), nullable=False, server_default=sa.func.now()),
+        "ask_streaks",
+        sa.Column("user_id", sa.Integer(), primary_key=True, autoincrement=False),
+        sa.Column("days", sa.Integer(), nullable=False),
+        sa.Column("last_day", sa.Date(), nullable=False),
+        sa.Column("reward_until", sa.DateTime(), nullable=True),
     )
 
 
 def downgrade():
-    op.drop_table("ask_buyers")
+    op.drop_table("ask_streaks")
     op.drop_table("ask_free_uses")

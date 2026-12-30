@@ -1,22 +1,27 @@
 """Ek Sawal Challenge API for the website's question page and the app.
 
-  POST /api/ask/guest                                -> token for the header X-Ask-Token (website, no login)
+  POST /api/ask/code           {email, language}     send the 6-digit code (website)
+  POST /api/ask/login          {email, code}         -> token for the header X-Ask-Token (website)
+  POST /api/ask/google         {credential}          -> the same token, for a Google sign-in (website)
+  POST /api/ask/streak         {day}                 the app showed today's horoscope or Panchang
   GET  /api/ask/status                               free question left? questions left in the pack?
   POST /api/ask/question       {request_id, birth, question}  starts the answer
   GET  /api/ask/answer/<request_id>                  running | done | failed
-  POST /api/ask/pack/order     {contact}             phone or email -> Razorpay order for 5 questions, Rs 99 (website)
+  POST /api/ask/pack/order                           Razorpay order for 5 questions, Rs 99 (website)
   POST /api/ask/pack/verify    {order_id, payment_id, razorpay_signature}
 
 The app sends its normal login (Authorization: Bearer). The website's token opens only these routes.
 """
 import logging
+import os
 from datetime import date, datetime
 from functools import wraps
 
 from flask import Blueprint, jsonify, request
 from flask_jwt_extended import get_jwt_identity, verify_jwt_in_request
 
-from modules.ask_question import guest, service
+from modules.ask_question import service, streak, web_login
+from modules.consult_desk.mail import valid_email
 from modules.reviews import rate_limit
 from modules.services import chat_pack_service
 from modules.services.asknow_request_service import normalize_request_id
@@ -26,6 +31,7 @@ routes_ask = Blueprint("routes_ask", __name__)
 logger = logging.getLogger("ask_question")
 
 MAX_QUESTION = 500
+DAY = 24 * 3600
 
 
 def _error(code: str, status: int):
@@ -37,13 +43,20 @@ def _body() -> dict:
     return data if isinstance(data, dict) else {}
 
 
+def _limit(name: str, default: int) -> int:
+    try:
+        return int(os.getenv(name) or default)
+    except ValueError:
+        return default
+
+
 def signed_in(view):
     """Calls view(user_id, channel=...) for a valid website token or app login."""
     @wraps(view)
     def wrapper(**kwargs):
         token = request.headers.get("X-Ask-Token", "")
         if token:
-            user_id, channel = guest.read_token(token), "web"
+            user_id, channel = web_login.read_token(token), "web"
         else:
             verify_jwt_in_request(optional=True)
             identity = get_jwt_identity()
@@ -52,6 +65,11 @@ def signed_in(view):
             return _error("login_required", 401)
         return view(user_id, channel, **kwargs)
     return wrapper
+
+
+def _email(data: dict):
+    email = str(data.get("email") or "").strip().lower()
+    return email if len(email) <= 120 and valid_email(email) else None
 
 
 def _birth(value) -> dict | None:
@@ -71,19 +89,65 @@ def _birth(value) -> dict | None:
     return {"dob": dob, "tob": tob, "lat": lat, "lng": lng}
 
 
-@routes_ask.route("/api/ask/guest", methods=["POST"])
-def ask_guest():
+@routes_ask.route("/api/ask/code", methods=["POST"])
+def ask_code():
+    data = _body()
+    email = _email(data)
+    if email is None:
+        return _error("bad_email", 400)
     caller = rate_limit.client_key(request.remote_addr, request.headers.get("X-Forwarded-For"))
-    # Many phones share one address on mobile networks, so this limit is loose.
-    if not rate_limit.allow("ask-guest", caller, 30, 24 * 3600):
-        return _error("busy", 429)
-    return jsonify({"success": True, "token": guest.create()}), 200
+    # Many phones share one address on mobile networks, so that limit is loose.
+    if not (rate_limit.allow("ask-code-email", web_login._key(email)[-24:], 4, 3600)
+            and rate_limit.allow("ask-code-caller", caller, 30, 3600)):
+        return _error("too_many_codes", 429)
+    # The mail account also sends the paid reports, so the codes never use up its daily allowance.
+    if not rate_limit.allow("ask-code-all", "day", _limit("ASK_CODE_DAILY_LIMIT", 250), DAY):
+        logger.error("ask question: daily limit of email codes reached")
+        return _error("busy", 503)
+    try:
+        web_login.send_code(email, data.get("language") or "hi")
+    except Exception as exc:
+        logger.error("ask question: code email failed: %s", type(exc).__name__)
+        return _error("email_failed", 502)
+    return jsonify({"success": True}), 200
+
+
+@routes_ask.route("/api/ask/login", methods=["POST"])
+def ask_login():
+    data = _body()
+    email, code = _email(data), "".join(ch for ch in str(data.get("code") or "") if ch.isdigit())
+    if email is None or len(code) != 6 or not web_login.check_code(email, code):
+        return _error("bad_code", 400)
+    user_id = web_login.user_for(email)
+    return jsonify({"success": True, "token": web_login.make_token(user_id), **service.status(user_id)}), 200
+
+
+@routes_ask.route("/api/ask/google", methods=["POST"])
+def ask_google():
+    email = web_login.google_email(_body().get("credential"))
+    if email is None:
+        return _error("google_failed", 400)
+    user_id = web_login.user_for(email)
+    return jsonify({"success": True, "token": web_login.make_token(user_id), **service.status(user_id)}), 200
+
+
+def _status(user_id: int, day) -> dict:
+    return {"success": True, **service.status(user_id), "streak": streak.status(user_id, streak.user_day(day))}
 
 
 @routes_ask.route("/api/ask/status", methods=["GET"])
 @signed_in
 def ask_status(user_id, channel):
-    return jsonify({"success": True, **service.status(user_id)}), 200
+    return jsonify(_status(user_id, request.args.get("day"))), 200
+
+
+@routes_ask.route("/api/ask/streak", methods=["POST"])
+@signed_in
+def ask_streak(user_id, channel):
+    day = _body().get("day")
+    if channel == "app":  # the streak is the app's
+        streak.mark(user_id, streak.user_day(day))
+    return jsonify(_status(user_id, day)), 200
 
 
 @routes_ask.route("/api/ask/question", methods=["POST"])
@@ -120,12 +184,8 @@ def ask_answer(user_id, channel, request_id):
 @routes_ask.route("/api/ask/pack/order", methods=["POST"])
 @signed_in
 def ask_pack_order(user_id, channel):
-    contact = guest.clean_contact(_body().get("contact"))
-    if contact is None:
-        return _error("bad_contact", 400)
     if not rate_limit.allow("ask-order", str(user_id), 10, 3600):
         return _error("busy", 429)
-    guest.save_contact(user_id, contact)
     pack = chat_pack_service.create_chatpack_order(
         user_id, chat_pack_service.CHALLENGE_PACK_AMOUNT, chat_pack_service.CHALLENGE_PACK_QUESTIONS)
     return jsonify({"success": True, "order_id": pack["razorpay_order_id"], "amount": pack["amount"] * 100,
