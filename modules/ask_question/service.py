@@ -20,6 +20,7 @@ from modules.ask_question.models import AskStreak
 from modules.consult_desk import service as desk
 from modules.models_asknow_request import AskNowRequest
 from modules.models_chat_pack import ChatPack
+from modules.models_free_daily import FreeDailyQuestion
 from modules.services import asknow_desk
 from modules.services.asknow_category_service import get_active_category_names
 from modules.services.asknow_intent_service import record_intent_history
@@ -40,6 +41,7 @@ FIXED_QUESTIONS = frozenset((
     "मेरे मन में अभी क्या चल रहा है?", "What's on my mind right now?",
 ))
 FREE_SOURCES = ("free", "retry")  # both tell only about life until today
+UNPAID_SOURCES = (*FREE_SOURCES, "open")
 
 
 class AskError(Exception):
@@ -55,10 +57,21 @@ def free_daily_limit() -> int:
         return 100
 
 
+def _never_asked(user_id: int) -> bool:
+    """Nothing asked or bought so far, also not with an older app version."""
+    return not (AskNowRequest.query.filter_by(user_id=user_id, status="done").first()
+                or ChatPack.query.filter_by(user_id=user_id, status="success").first()
+                or FreeDailyQuestion.query.filter(FreeDailyQuestion.user_id == user_id,
+                                                  FreeDailyQuestion.last_used_date.isnot(None)).first())
+
+
 def status(user_id: int) -> dict:
-    """remaining = bought questions + the one earned by a streak ("reward")."""
+    """remaining = bought questions + the one earned by a streak ("reward").
+    intro: a newcomer in the app, whose free answer is the challenge with its fixed questions. For everyone else in the
+    app a free question is an own one about anything."""
     reward = 1 if streak.has_reward(db.session.get(AskStreak, user_id)) else 0
-    return {"free_available": not free_once.used(user_id), "reward": reward,
+    free = not free_once.used(user_id)
+    return {"free_available": free, "reward": reward, "intro": free and _never_asked(user_id),
             "free_retry": free_once.can_retry(user_id),
             "remaining": int(get_pack_status(user_id)["remaining"] or 0) + reward}
 
@@ -70,13 +83,16 @@ def _running(**filters) -> int:
 
 def start(user_id: int, request_id: str, birth: dict, question: str, channel: str, retry: bool = False, history: list = ()) -> str:
     """"running", or "done" if this very question was already answered. The earned question goes first (it has a last date),
-    then the pack, then the free one. A fixed free question never takes a paid one while the free answer is unused."""
+    then the pack, then the free one. In the app the free one goes before the pack: "free" is the challenge (fixed question,
+    life until today), "open" an own question about anything. A fixed question never takes a paid one while the free one is there."""
     existing = AskNowRequest.query.filter_by(user_id=user_id, request_id=request_id).first()
     if existing is None:
         now = status(user_id)
         source = "reward" if now["reward"] else "pack" if now["remaining"] > 0 else "free"
-        if question in FIXED_QUESTIONS and now["free_available"]:
+        if now["free_available"] and question in FIXED_QUESTIONS:
             source = "free"
+        elif now["free_available"] and channel == "app" and not now["reward"]:
+            source = "free" if now["intro"] else "open"
         if retry:  # asked for by name, so it never takes a paid question instead
             if channel != "app" or not now["free_retry"]:
                 raise AskError("payment_required", 402)
@@ -87,7 +103,7 @@ def start(user_id: int, request_id: str, birth: dict, question: str, channel: st
             raise AskError("payment_required", 402)
         if _running(user_id=user_id):
             raise AskError("in_progress", 409)
-        if source in FREE_SOURCES and free_once.used_today_by_everyone() >= free_daily_limit():
+        if source in UNPAID_SOURCES and free_once.used_today_by_everyone() >= free_daily_limit():
             raise AskError("free_limit_today", 429)
         if _running() >= MAX_RUNNING:
             raise AskError("busy", 503)
@@ -135,8 +151,9 @@ def _generate(birth: dict, question: str, past_only: bool, short: bool = False, 
 
 
 def _count_and_store(user_id: int, request_id: str, source: str, channel: str, payload: dict, birth: dict) -> None:
-    if source == "free":
-        free_once.claim(user_id, channel, commit=False, birth=birth)
+    if source in ("free", "open"):
+        # "app-own" is outside the challenge: no "did it match", no second try, not in its numbers.
+        free_once.claim(user_id, "app-own" if source == "open" else channel, commit=False, birth=birth)
     elif source == "retry":
         free_once.use_retry(user_id)
     elif source != "reward" or not streak.use_reward(user_id):

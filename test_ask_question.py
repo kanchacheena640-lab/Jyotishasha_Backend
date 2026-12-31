@@ -130,7 +130,9 @@ class AskTests(unittest.TestCase):
             rows = AskNowRequest.query.filter_by(user_id=self.user_id(jwt)).all()
             self.assertEqual(len(rows), 1)
             self.assertNotIn("Naukri sawal", rows[0].response_json)
-        # Every next question costs one, also inside a chat.
+        # The free one goes first, then every next question costs one, also inside a chat.
+        self.assertEqual((out["source"], self.status(jwt)), ("open", (False, 5)))
+        self.ask_and_wait(jwt, question="Kab?", history=chat[:5])
         self.assertEqual(self.status(jwt)[1], 4)
         # Broken rows are dropped; without a chat, one word is no question.
         self.assertEqual(self.ask(jwt, question="Kab?", history=chat[5:]).status_code, 400)
@@ -281,7 +283,7 @@ class AskTests(unittest.TestCase):
         self.add_pack(headers)
         out = self.ask_and_wait(headers)
         self.assertEqual((out["source"], out["remaining"], out["free_available"]), ("reward", 5, True))
-        self.assertEqual(self.ask_and_wait(headers)["source"], "pack")
+        self.assertEqual([self.ask_and_wait(headers)["source"] for _ in range(2)], ["open", "pack"])
 
     def test_a_missed_day_starts_again(self):
         self.app_user()
@@ -503,6 +505,27 @@ class AskTests(unittest.TestCase):
         out = self.ask_and_wait(headers, question=question)
         self.assertEqual((out["source"], out["remaining"], out["free_available"]), ("free", 2, False))
         self.assertEqual(self.ask_and_wait(headers, question=question)["remaining"], 1)  # the free one is used
+
+    def test_app_challenge_is_only_for_newcomers(self):
+        """After that a free question is an own one about anything, and goes before the pack."""
+        headers = self.app_user()
+        get = lambda: self.http.get("/api/ask/status", headers=headers).get_json()
+        self.assertTrue(get()["intro"])
+        self.add_pack(headers, 2)
+        self.assertFalse(get()["intro"])
+        self.answers(FUTURE)
+        out = self.ask_and_wait(headers)
+        self.assertEqual((out["status"], out["source"], out["remaining"], out["free_available"]), ("done", "open", 2, False))
+        self.assertIn("[future]", self.ai_calls[0])
+        self.assertFalse(self.verdict(headers, False))  # no "did it match" after it, so no second try
+        self.assertEqual(self.ask_and_wait(headers)["remaining"], 1)
+
+    def test_app_newcomer_gets_the_past_only(self):
+        headers = self.app_user()
+        self.answers(GOOD)
+        out = self.ask_and_wait(headers)
+        self.assertEqual((out["source"], out["free_available"], out["intro"]), ("free", False, False))
+        self.assertNotIn("[future]", self.ai_calls[0])
 
     def test_pack_failure_costs_nothing(self):
         headers = self.login()

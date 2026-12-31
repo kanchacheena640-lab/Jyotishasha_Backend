@@ -9,7 +9,7 @@ class AskFreeUse(db.Model):
 
     id = db.Column(db.Integer, primary_key=True)
     person_key = db.Column(db.String(64), nullable=False, unique=True)
-    channel = db.Column(db.String(8), nullable=False)  # "web" | "app"
+    channel = db.Column(db.String(8), nullable=False)  # "web" | "app" | "app-own"
     created_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
     # App only: did the answer match, and the one more try after the birth details were corrected.
     birth_key = db.Column(db.String(64), nullable=True)  # hash of the details the answer was made from
