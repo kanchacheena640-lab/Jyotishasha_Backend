@@ -193,6 +193,22 @@ class DeskEngineTests(unittest.TestCase):
             self.assertEqual({k: a[k] for k in a if k != "transits"}, {k: b[k] for k in b if k != "transits"})
             self.assertEqual(a["transits"]["stays"], b["transits"]["stays"])
 
+    def test_the_hard_phase_never_lasts_into_the_good_time(self):
+        """Four of ten live answers said "strongest until X" and "it opens after X" together (31-12-2026)."""
+        for q in ("मेरी शादी कब होगी?", "नौकरी कब मिलेगी?", "प्रमोशन कब होगा?", "क्या विदेश जाने का योग है?",
+                  "संतान कब होगी?", "पैसों की तंगी कब दूर होगी?"):
+            facts = asknow_desk.facts_for(BIRTH, q)
+            periods, windows = asknow_desk.known_periods(facts), asknow_desk.best_times(facts)
+            self.assertNotEqual(facts["topic"], "present", q)
+            self.assertTrue(windows, q)
+            start = windows[0][0]
+            opens = periods[start.split(".")[0]][start.split(".")[1]] if start else facts["today"]
+            until = "\n".join(asknow_desk.matter_times(facts)).split("Until when")[1]
+            for m in asknow_desk.PERIOD_ID.finditer(until):
+                self.assertLessEqual(periods[m[1] or m[3]][m[2] or m[4]], opens, q)
+            rule = "\n".join(asknow_desk._best_times_text(facts))
+            self.assertIn("never longer" if start else "already running", rule)
+
 
 class AdminComparisonTests(unittest.TestCase):
     def setUp(self):

@@ -48,7 +48,8 @@ UNTOLD = [
 FINAL_CHECK = [
     "BEFORE YOU ANSWER, read say_to_client once more: no house number (8ve ghar), no D9, D7 or other chart name, no word for "
     "lagna, dasha or transit; the person is addressed in one way throughout (in Hindi always aap); and the times are the ones "
-    "that belong to this matter, not simply the start or end of the running mahadasha or antardasha.",
+    "that belong to this matter, not simply the start or end of the running mahadasha or antardasha. Then count the period ids: "
+    "at most three (since when, and the strongest time from and to). Only a question that asks when may add the second time.",
     "",
 ]
 RECENT_DAYS, AHEAD_DAYS = 550, 900
@@ -92,15 +93,24 @@ def matter_times(facts: dict) -> list:
             if best is None or strength > best[0]:
                 best = (strength, r["id"])
         if today < start <= today + timedelta(days=AHEAD_DAYS):
-            until.append(f"- {{{r['id']}.start}}: begins, {why}")
+            until.append((f"- {{{r['id']}.start}}: begins, {why}", r["start"]))
         if start <= today < end <= today + timedelta(days=AHEAD_DAYS):
-            until.append(f"- {{{r['id']}.end}}: ends, {why}")
-    if not since and not until:
+            until.append((f"- {{{r['id']}.end}}: ends, {why}", r["end"]))
+    windows = best_times(facts)
+    if windows:
+        # One turning point: the hard phase ends where the strongest window opens. A later end from this list made four of
+        # ten answers say "strongest until 30-03-2027" and "it opens after 30-03-2027" together (31-12-2026).
+        opens = known_periods(facts)[windows[0][0].split(".")[0]][windows[0][0].split(".")[1]] if windows[0][0] else today.isoformat()
+        until = [line for line, day in until if day <= opens]
+        none = "- the strongest time below is the change"
+    else:
+        until, none = [line for line, _ in until], "- nothing close: use the periods above"
+    if not since and not until and not windows:
         return []
     return ["TIMES THAT BELONG TO THIS MATTER (take the times of the answer from here whenever they agree with your judgement)",
             *([f"Best since when: {{{best[1]}.start}}. Use this one unless the question speaks of another time."] if best else []),
             "Since when:", *(since or ["- nothing recent: say how it has been, without a date"]),
-            "Until when, or from when it changes:", *(until or ["- nothing close: use the periods above"]), ""]
+            "Until when, or from when it changes:", *(until or [none]), ""]
 
 
 WINDOW_DAYS, SHORTEST_WINDOW, NEARLY = 1460, 45, 2
@@ -188,7 +198,11 @@ def _best_times_text(facts: dict) -> list:
     return ["STRONGEST TIMES FOR THIS MATTER (calculated by a fixed rule; the person must get the same time each time they ask)",
             f"- strongest: {spans[0]}", *([f"- second: {spans[1]}"] if len(spans) > 1 else []),
             "If the question asks when, or when it gets better, the main time in the answer is the strongest one here, and a "
-            "second time is the second one here. Name no other window as strong. The chart still decides yes, mixed or weak.", ""]
+            "second time is the second one here. Name no other window as strong. The chart still decides yes, mixed or weak.",
+            ("The strongest time is already running: the hard phase is easing now. Say that things are opening now and until when "
+             "this good time lasts. Never say that they open, ease or begin only after its end."
+             if not times[0][0] else
+             "The hard phase lasts until the strongest time begins, never longer. Never call the same days both hard and good."), ""]
 
 
 def enabled() -> bool:

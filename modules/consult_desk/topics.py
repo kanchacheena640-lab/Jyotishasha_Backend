@@ -34,7 +34,7 @@ _KEYWORDS = (
     ("career", r"career|job|naukri|promotion|transfer|salary|boss|office|नौकरी|करियर|कैरियर|प्रमोशन|जॉब"),
     ("love", r"love|girlfriend|boyfriend|\bgf\b|\bbf\b|breakup|patch ?-?up|pyaa?r|relationship|\bex\b|प्यार|प्रेम|ब्रेकअप"),
     ("marriage", r"marriage|marry|shaa?di|vivah|rishta|husband|wife|pati\b|patni|spouse|शादी|विवाह|रिश्त|पति|पत्नी"),
-    ("money", r"money|paisa|paise|dhan\b|loan|karz|debt|wealth|income|invest|share market|पैसा|पैसे|धन|कर्ज|क़र्ज|आय"),
+    ("money", r"money|paisa|paise|paiso|kharch|kamai|tangi\b|dhan\b|loan|karz|debt|wealth|income|invest|share market|पैसा|पैसे|पैसों|पैसो|खर्च|ख़र्च|कमाई|तंगी|धन|कर्ज|क़र्ज|आय"),
     ("health", r"health|disease|bimar|beemar|sehat|illness|surgery|operation|depress|स्वास्थ्य|सेहत|बीमार|रोग|ऑपरेशन"),
     ("parents", r"mother|father|parents|mata|pita\b|maa\b|papa\b|माता|पिता|माँ"),
     # "Usse baat kyu nahi hoti?": somebody dear who is not named. Last, so that a named matter wins.
