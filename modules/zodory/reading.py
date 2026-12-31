@@ -9,6 +9,7 @@ from modules.zodory import texts
 
 PHASES = ("New Moon", "Waxing Crescent", "First Quarter", "Waxing Gibbous",
           "Full Moon", "Waning Gibbous", "Last Quarter", "Waning Crescent")
+_HALF_DAY = {"Sun": 0.5, "Mercury": 0.7, "Venus": 0.6, "Mars": 0.33}  # degrees moved in half a day
 _EASY = {"conjunction": 0, "trine": 1, "sextile": 1, "square": 2, "opposition": 2}
 
 
@@ -56,8 +57,11 @@ def today(chart, on, utc_offset=0):
         why = (f"The Moon is in {sign}, the {nth} house from your {base} sign: {texts.HOUSE[house]}. "
                f"It is {'growing' if growing else 'shrinking'}, a time to {'begin' if growing else 'let go'}.")
     else:
-        title, line = texts.MOON_HOUSE[12][0 if growing else 1]
-        why = f"The Moon is in {sign}. Add your birth time and place for a line of your own."
+        # Neither Rising nor Sun sign is sure: the theme every sign shares with its natural house.
+        theme = maths.SIGNS.index(sign) + 1
+        title, line = texts.MOON_HOUSE[theme][0 if growing else 1]
+        why = (f"The Moon is in {sign}, a sign about {texts.HOUSE[theme]}. "
+               "Add your birth time and place for a line of your own.")
 
     natal = {k: v["longitude"] for k, v in chart["planets"].items()
              if k in texts.POINT and k not in chart["uncertain_signs"] and (k != "Moon" or chart["time_known"])}
@@ -68,8 +72,8 @@ def today(chart, on, utc_offset=0):
     # What is new today comes first: a quick planet exact today, then the Moon (it moves on within
     # hours, so it is another contact every day), then whatever else is close.
     hits = maths.aspects_between(sky, natal)
-    x = (next((h for h in hits if h["a"] in ("Sun", "Mercury", "Venus", "Mars") and h["orb"] <= 0.6), None)
-         or next((h for h in hits if h["a"] == "Moon" and h["orb"] <= 6.5), None)
+    x = (next((h for h in hits if h["orb"] <= _HALF_DAY.get(h["a"], -1)), None)
+         or next((h for h in hits if h["a"] == "Moon" and h["orb"] <= 7.5), None)
          or next((h for h in hits if h["orb"] <= 2), None))
     focus = None
     if x:

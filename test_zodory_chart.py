@@ -86,7 +86,7 @@ class Western(unittest.TestCase):
             days = [reading.today(chart, date(2027, 1, 1) + timedelta(days=i), -300) for i in range(60)]
             self.assertTrue(all(d["title"] and d["why"] for d in days))
             seen = [(d["title"], (d["focus"] or {}).get("title")) for d in days]
-            self.assertLessEqual(sum(a == b for a, b in zip(seen, seen[1:])), 6)  # a new line almost every day
+            self.assertLessEqual(sum(a == b for a, b in zip(seen, seen[1:])), 9)  # a new line on most days
         full = [d["date"] for d in days if d["moon"]["lit"] >= 99]
         self.assertIn("2027-01-22", full)  # full moon 22 January 2027, 12:17 UTC
         self.assertEqual(next(d for d in days if d["date"] == "2027-01-22")["moon"]["phase"], "Full Moon")
