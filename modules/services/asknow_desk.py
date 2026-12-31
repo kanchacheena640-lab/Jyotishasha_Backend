@@ -90,7 +90,7 @@ def build_app_prompt(facts: dict, question: str, categories: list, short: bool =
         f"QUESTION: {question}",
         "",
         "Write both parts in the language and script of the question, in simple spoken words. Hindi typed in Roman "
-        "letters gets an answer in Roman letters.",
+        "letters gets an answer in Roman letters only, numbers included (11ve ghar, never 11वें).",
         "concern_category is the problem behind the question, never the hoped-for outcome (a question about a patch-up is "
         f"about the breakup). Copy exactly one of: {', '.join(categories)}.",
         "Return one JSON object with exactly these keys:",
@@ -168,7 +168,7 @@ def build_now_prompt(facts: dict, question: str, categories: list, short: bool =
         f"QUESTION: {question}",
         "",
         "Write every part in the language and script of the question, in simple spoken words. Hindi typed in Roman "
-        "letters gets an answer in Roman letters.",
+        "letters gets an answer in Roman letters only, numbers included (11ve ghar, never 11वें).",
         "concern_category is the problem behind the question. Copy exactly one of: " + ", ".join(categories) + ".",
         "Return one JSON object with exactly these keys:",
         '{"say_to_client": "part 1", "points": [{"area": "short name", "what": "part 2"}], '
@@ -183,6 +183,10 @@ def check_past(raw: str, facts: dict) -> None:
     for name, edge in re.findall(r"\{\s*([APT]\d+)\.(start|end)\s*\}", raw):
         if name in periods and periods[name][edge] > facts["today"]:
             raise ValueError("past answer points to the future")
+
+
+_ORDINAL = re.compile(r"(\d+)\s*(वें|वे|वां|वाँ|वीं)")
+_ROMAN_ORDINAL = {"वें": "ve", "वे": "ve", "वां": "va", "वाँ": "va", "वीं": "vi"}
 
 
 def parse_app_answer(raw: str, facts: dict, categories: list) -> tuple:
@@ -203,6 +207,8 @@ def parse_app_answer(raw: str, facts: dict, categories: list) -> tuple:
     text = f"{main}\n\n**{label}:** {parts['planetary_reason']}\n\n{DISCLAIMER}"
     # Two planets can change on the same day; the filled-in dates must not read "05-12-2026 and 05-12-2026".
     text = _SAME_DATE.sub(r"\1", text)
+    if data.get("language") == "hinglish":
+        text = _ORDINAL.sub(lambda m: m[1] + _ROMAN_ORDINAL[m[2]], text)
     return text, category if category in categories else None
 
 
