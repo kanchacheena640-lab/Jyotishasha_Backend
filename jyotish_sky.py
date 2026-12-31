@@ -29,13 +29,15 @@ import astronomy
 
 SUN, MOON, MERCURY, VENUS, MARS, JUPITER, SATURN, RAHU = (
     "Sun", "Moon", "Mercury", "Venus", "Mars", "Jupiter", "Saturn", "Rahu")
+URANUS, NEPTUNE, PLUTO = "Uranus", "Neptune", "Pluto"    # only the western app (Zodory) asks for these
 
 EPHEMERIS_NAME = "astronomy_engine"
 
 _BODIES = {
     SUN: astronomy.Body.Sun, MOON: astronomy.Body.Moon, MERCURY: astronomy.Body.Mercury,
     VENUS: astronomy.Body.Venus, MARS: astronomy.Body.Mars, JUPITER: astronomy.Body.Jupiter,
-    SATURN: astronomy.Body.Saturn,
+    SATURN: astronomy.Body.Saturn, URANUS: astronomy.Body.Uranus, NEPTUNE: astronomy.Body.Neptune,
+    PLUTO: astronomy.Body.Pluto,
 }
 _J2000 = 2451545.0
 _CENTURY = 36525.0
@@ -118,7 +120,7 @@ def _mean_node(jd: float) -> float:
 # at fixed points in time (kept in a cache), and the value between them comes from the curve
 # through the eight nearest points. The curve is within 0.02" of a direct answer.
 _POINTS = 8
-_STEP_DAYS = {MOON: 0.25, MARS: 2.0, JUPITER: 4.0, SATURN: 4.0}
+_STEP_DAYS = {MOON: 0.25, MARS: 2.0, JUPITER: 4.0, SATURN: 4.0, URANUS: 4.0, NEPTUNE: 4.0, PLUTO: 4.0}
 _WEIGHTS = [(-1) ** i * math.comb(_POINTS - 1, i) for i in range(_POINTS)]
 
 
@@ -179,6 +181,42 @@ def tropical_ascendant(jd: float, latitude: float, longitude: float) -> float:
     return math.degrees(math.atan2(
         math.cos(meridian),
         -(math.sin(meridian) * math.cos(tilt) + math.tan(phi) * math.sin(tilt)))) % 360.0
+
+
+def tropical_houses(jd: float, latitude: float, longitude: float):
+    """(rising, midheaven, twelve Placidus cusps) from the true equinox of date. The cusps are None
+    where Placidus has no answer: near the poles some degrees never rise or set."""
+    time = astronomy.Time(jd - _J2000)
+    pole = astronomy.RotateVector(astronomy.Rotation_ECT_EQD(time), astronomy.Vector(0.0, 1.0, 0.0, time))
+    tilt = math.atan2(pole.z, pole.y)
+    meridian = (astronomy.SiderealTime(time) * 15.0 + longitude) % 360.0
+    slope = math.tan(math.radians(latitude))
+
+    def on_ecliptic(right_ascension):
+        ra = math.radians(right_ascension)
+        return math.degrees(math.atan2(math.sin(ra), math.cos(ra) * math.cos(tilt))) % 360.0
+
+    rising = tropical_ascendant(jd, latitude, longitude)
+    midheaven = on_ecliptic(meridian)
+    if abs(latitude) >= 90 - math.degrees(tilt):
+        return rising, midheaven, None
+    found = {}
+    # A cusp stands a third or two thirds of the way along its own path over (or under) the horizon.
+    for house, offset, share in ((11, 30, 1 / 3), (12, 60, 2 / 3), (2, 120, 2 / 3), (3, 150, 1 / 3)):
+        ra = meridian + offset
+        for _ in range(60):
+            degree = math.radians(on_ecliptic(ra))
+            declination = math.asin(math.sin(tilt) * math.sin(degree))
+            nxt = meridian + offset + share * math.degrees(math.asin(
+                max(-1.0, min(1.0, math.tan(declination) * slope))))
+            done, ra = abs(nxt - ra) < 1e-9, nxt
+            if done:
+                break
+        found[house] = on_ecliptic(ra)
+    found[1], found[10] = rising, midheaven
+    for house in (10, 11, 12, 1, 2, 3):
+        found[(house + 5) % 12 + 1] = (found[house] + 180.0) % 360.0
+    return rising, midheaven, [found[h] for h in range(1, 13)]
 
 
 def next_moonrise_and_moonset(jd: float, latitude: float, longitude: float) -> Tuple[Optional[float], Optional[float]]:
