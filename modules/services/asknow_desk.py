@@ -55,6 +55,19 @@ def _chat_so_far(history: list) -> list:
     ]
 
 
+_ENGLISH = set("the is are am was were will would can could should do does did have has when what why how who which where my i you your with from of and for any".split())
+_ROMAN_HINDI = set("hai hain hoga hogi honge ho hu hun hoon kab kya kyu kyun kyon kaise kaisa kaisi kaun kahan mera meri mere mujhe mai mein ka ki ke ko se kar karu karun karna milega milegi rahega rahegi raha rahi shaadi shadi naukri paisa nahi nahin aur ya tak abhi kitna kitne kitni jaldi sahi apna apni".split())
+
+
+def language_rule(question: str) -> str:
+    """The code says it where it is plain: the AI once answered an English question in Roman-letter Hindi."""
+    words = set(re.findall(r"[a-z]+", question.lower()))
+    if not re.search(r"[\u0900-\u097F]", question) and words & _ENGLISH and not words & _ROMAN_HINDI:
+        return "The question is in English: write every part in simple spoken English, not in Hindi, and set language to en."
+    return ("Write every part in the language and script of the question, in simple spoken words. Hindi typed in Roman letters gets an "
+            "answer in Roman letters only, numbers included (11ve ghar, never 11वें).")
+
+
 def build_app_prompt(facts: dict, question: str, categories: list, short: bool = False, history: list = ()) -> str:
     """short: for the app, where one screen must be enough. history: earlier questions of the open chat."""
     return "\n".join([
@@ -89,8 +102,7 @@ def build_app_prompt(facts: dict, question: str, categories: list, short: bool =
         *_chat_so_far(history),
         f"QUESTION: {question}",
         "",
-        "Write both parts in the language and script of the question, in simple spoken words. Hindi typed in Roman "
-        "letters gets an answer in Roman letters only, numbers included (11ve ghar, never 11वें).",
+        language_rule(question),
         "concern_category is the problem behind the question, never the hoped-for outcome (a question about a patch-up is "
         f"about the breakup). Copy exactly one of: {', '.join(categories)}.",
         "Return one JSON object with exactly these keys:",
@@ -167,8 +179,7 @@ def build_now_prompt(facts: dict, question: str, categories: list, short: bool =
         "",
         f"QUESTION: {question}",
         "",
-        "Write every part in the language and script of the question, in simple spoken words. Hindi typed in Roman "
-        "letters gets an answer in Roman letters only, numbers included (11ve ghar, never 11वें).",
+        language_rule(question),
         "concern_category is the problem behind the question. Copy exactly one of: " + ", ".join(categories) + ".",
         "Return one JSON object with exactly these keys:",
         '{"say_to_client": "part 1", "points": [{"area": "short name", "what": "part 2"}], '

@@ -92,6 +92,13 @@ class DeskEngineTests(unittest.TestCase):
         text, _ = asknow_desk.parse_app_answer(reply(planetary_reason="Guru ka 11वें bhav se sahyog"), FACTS, CATEGORIES)
         self.assertIn("11ve bhav", text)
 
+    def test_language_of_the_answer(self):
+        for q in ("When will I meet my love?", "Will he come back to me", "What is on my mind these days?"):
+            self.assertIn("is in English", asknow_desk.language_rule(q))
+            self.assertIn("is in English", asknow_desk.build_app_prompt(FACTS, q, CATEGORIES))
+        for q in ("Meri love life kab theek hogi", "job kab milegi", "मेरी शादी कब होगी?", "Kab?", "do number ka paisa kab milega", "मेरा love is ठीक?"):
+            self.assertIn("language and script of the question", asknow_desk.language_rule(q))
+
     def test_same_facts_on_many_threads(self):
         births = [{**BIRTH, "dob": f"19{70 + i}-0{1 + i % 9}-1{i % 9}", "tob": f"{i:02}:15"} for i in range(16)]
         serial = [asknow_desk.facts_for(b, QUESTION) for b in births]
