@@ -17,6 +17,7 @@ from flask import Flask
 from flask_jwt_extended import JWTManager
 
 from modules.consult_desk.facts import dmy
+from modules.consult_desk.topics import detect_topic
 from modules.services import asknow_desk, chat_engine
 from routes.routes_consult_desk import routes_consult_desk
 
@@ -76,16 +77,26 @@ class DeskEngineTests(unittest.TestCase):
         for text in ("D9", "D10", "ANTARDASHA PERIODS", "PLANET STAYS", "Topic: career", QUESTION, "Job & Career, Other"):
             self.assertIn(text, prompt)
 
-    def test_answer_has_cause_effect_and_end(self):
-        """Owner's rule: because of this, that is happening, and it can last until then."""
+    def test_answer_is_about_this_chart_only(self):
+        """Owner's rule: since when, why in this chart, until when; never "because of Saturn" as everybody writes."""
         for short in (True, False):
             prompt = asknow_desk.build_app_prompt(FACTS, QUESTION, CATEGORIES, short)
-            self.assertIn("the cause in the chart, what it does in their matter now, and until when", prompt)
-            self.assertIn(asknow_desk.CAUSE, prompt)
-            self.assertNotIn("no planets, houses", prompt)
+            for text in (asknow_desk.CAUSE, *asknow_desk.UNTOLD, "until when this phase can last"):
+                self.assertIn(text, prompt)
         free = asknow_desk.build_now_prompt(FACTS, QUESTION, CATEGORIES, True)
-        self.assertIn(asknow_desk.CAUSE, free)
-        self.assertIn("Do not say anything about the future", free)
+        for text in (asknow_desk.CAUSE, *asknow_desk.UNTOLD, "Do not say anything about the future"):
+            self.assertIn(text, free)
+
+    def test_somebody_who_is_not_named_is_a_love_question(self):
+        for q in ("Usse baat kyu nahi hoti?", "उससे बात क्यों नहीं होती?", "Wo mujhse baat kyu nahi karta", "Kya wo wapas aayega?",
+                  "Why is he ignoring me?", "Will she come back?"):
+            self.assertEqual(detect_topic(q), "love", q)
+        for q, topic in {"Boss mujhse naraz kyu hai": "career", "Uska paisa kab wapas aayega": "money", "Mann kyu nahi lagta": "general",
+                         "Mera man kharab he": "general", "What about other things": "general"}.items():
+            self.assertEqual(detect_topic(q), topic, q)
+        facts = asknow_desk.facts_for(BIRTH, "Mann kyu nahi lagta")
+        self.assertEqual(facts["topic"], "present")
+        self.assertIn("names no clear matter", asknow_desk.build_app_prompt(facts, "Mann kyu nahi lagta", CATEGORIES, True))
 
     def test_unusable_answers_and_errors_raise(self):
         """Raising is what gives the question back to the user."""

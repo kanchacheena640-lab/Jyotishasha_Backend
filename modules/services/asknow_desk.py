@@ -20,12 +20,26 @@ logger = logging.getLogger("chat_engine")
 DISCLAIMER = "This answer is for astrological guidance only."
 HIT = ("Every sentence must hit: name the exact matter and how it shows in their day, so that they feel it is about them. "
        "Cut everything else. ")
-# Owner's rule, 31-12-2026: the reader is satisfied when the answer has a cause, an effect and an end.
-CAUSE = ("The cause is one short clause with the one running dasha or transit that matters most, in words anyone knows, like "
-         "'because of Saturn's present position' or 'Shani ki abhi ki sthiti ke karan'. Name one planet, or two if they act "
-         "together. No house numbers, lords, aspects, degrees, yoga names or other terms unless the question asks about them, "
-         "and no second sentence about planets. It must be the same cause as in planetary_reason. ")
-
+# Owner's rules, 31-12-2026: the answer has a cause, an effect and an end, and the reader thinks "how did they know?".
+# "Because of Saturn" is what everybody writes, so the cause is a condition of this one chart.
+CAUSE = ("The cause is one short clause about this person's own chart in plain words: the house of the matter named by what it "
+         "stands for (the house of relationships, of work, of money), its ruling planet or the planet sitting in it, and what "
+         "presses on it now. Never a bare 'because of Saturn' or 'Shani ke karan': that is true of everyone. No house numbers, "
+         "degrees, aspects, yoga names or other terms unless the question asks about them. It must be the same cause as in "
+         "planetary_reason. ")
+UNTOLD = [
+    "WHAT MAKES THEM THINK 'HOW DID THEY KNOW?' (find it before you write)",
+    "Only something true in this chart that they did not tell you. For the matter of the question find:",
+    "- since when: the start of the past or running period or planet stay that really hit the houses of this matter, so that "
+    "they can check it against their own memory;",
+    "- its own form here: read from the sign, house, ruler and occupants of this matter, the Moon and D9 how it goes in "
+    "this person's life and not in others': what stands in between (family, money, distance, work, pride, doubt, silence), "
+    "who pulls back first, what they keep doing or keep to themselves.",
+    "Test every sentence: if it would fit most people who ask this question, or everybody in this year's transits, replace it "
+    "with what only this chart shows. Take only what two or more facts agree on. Do not invent a detail, an event or another "
+    "person, and never accuse anyone of cheating or bad intentions: one wrong detail costs their trust.",
+    "",
+]
 
 def enabled() -> bool:
     return os.getenv("ASKNOW_DESK_ENGINE", "").strip().lower() in ("1", "true", "yes", "on")
@@ -35,7 +49,7 @@ def facts_for(birth: dict, question: str, past_only: bool = False, history: list
     topic = detect_topic(question)
     if topic == "general":  # "and until when?" is about the matter they were talking about
         topic = next((t for t in (detect_topic(h["question"]) for h in reversed(history)) if t != "general"), topic)
-    if past_only and topic == "general":
+    if topic == "general":  # no matter is named: the chart has to show it, so look at all areas of life
         topic = "present"
     facts = build_facts({"dob": birth["dob"], "tob": str(birth["tob"])[:5], "lat": birth["lat"], "lng": birth["lng"]},
                         topic, long_past=past_only)
@@ -80,15 +94,17 @@ def build_app_prompt(facts: dict, question: str, categories: list, short: bool =
         "",
         "METHOD (work through it silently, do not describe it)",
         *_method(facts),
+        *(["4. The question names no clear matter. First decide which one it is about, then judge that matter's own houses."]
+          if facts["topic"] == "present" else []),
         "",
+        *UNTOLD,
         "ANSWER: two parts only",
-        "1. say_to_client: it must leave the person satisfied, so it always holds three things, in flowing sentences "
-        "without headings: the cause in the chart, what it does in their matter now, and until when. The first sentence "
-        "answers the question itself (yes, no, when, what or why). If they ask why something is wrong, say because of what, "
-        "what is happening between them or in the matter, until when this phase can last, and what changes after it. If they "
-        "ask when, give the strongest period, its cause and, if there is one, a second period. Speak of signs and "
-        "tendencies ('there are signs of', 'can last until'), never as fixed fate. "
-        f"{CAUSE}{'35 to 65' if short else '50 to 110'} words. {HIT if short else ''}Speak to them directly. No greeting, praise, general advice or repetition. "
+        "1. say_to_client, in flowing sentences without headings: the first sentence answers the question itself (yes, no, "
+        "when, what or why). Then, in the order that reads best: since when it has been so and how it shows in their life, the "
+        "cause, until when this phase can last, and what changes after it. If they ask when, give the strongest period first "
+        "and, if there is one, a second; then since when and why it has been held up. At most three times in all, each one "
+        "useful. Speak of signs and tendencies ('there are signs of', 'can last until'), never as fixed fate. "
+        f"{CAUSE}{'45 to 75' if short else '60 to 110'} words. {HIT if short else ''}Speak to them directly. No greeting, praise, general advice or repetition. "
         "Give a remedy only if they ask for one: simple, low cost and safe.",
         "2. planetary_reason (kept for our check, the person does not see it): the one to three strongest placements, dasha periods or transits that cause this result, "
         + ("in one short sentence." if short else "including one that goes against it if it matters. 1 to 3 short sentences."),
@@ -151,6 +167,7 @@ def build_now_prompt(facts: dict, question: str, categories: list, short: bool =
         "life, go through all finished and running antardashas since the person grew up, together with the stays of Saturn, "
         "Rahu, Ketu and Jupiter.",
         "",
+        *UNTOLD,
         "ANSWER: three parts",
         "1. say_to_client: one or two short sentences that answer only the question asked, with one time at most. "
         + _opening(question) + " Put the cause into it. " + CAUSE,
@@ -249,13 +266,14 @@ def result(raw: str, facts: dict, categories: list, past_only: bool = False) -> 
     return out
 
 
-def answer(client, model: str, birth: dict, question: str, categories: list, past_only: bool = False) -> dict:
+def answer(client, model: str, birth: dict, question: str, categories: list, past_only: bool = False,
+           short: bool = False) -> dict:
     """client already carries its timeout. Same keys as chat_engine() returns."""
     facts = facts_for(birth, question, past_only)
     build = build_now_prompt if past_only else build_app_prompt
     response = client.chat.completions.create(
         model=model,
-        messages=[{"role": "user", "content": build(facts, question, categories)}],
+        messages=[{"role": "user", "content": build(facts, question, categories, short)}],
         response_format={"type": "json_object"},
     )
     return result(response.choices[0].message.content or "", facts, categories, past_only)
