@@ -25,8 +25,8 @@ HIT = ("Every sentence must hit: name the exact matter and how it shows in their
 # "Because of Saturn" is what everybody writes, so the cause is a condition of this one chart.
 CAUSE = ("The cause is one short clause about this person's own chart in plain words: the house of the matter named by what it "
          "stands for (the house of relationships, of work, of money), its ruling planet or the planet sitting in it, and what "
-         "presses on it now. Name one planet, two at most, as people say it in the language of the answer (Shukra, Guru, Budh, "
-         "Shani in Hindi, not Venus or Jupiter). Never write D9, varga, lagna, transit or dasha. Never a bare 'because of Saturn' or 'Shani ke karan': that is true of everyone. No house numbers, "
+         "presses on it now. Name one planet, two at most, as people say it in the language of the answer (Venus in English, "
+         "शुक्र in Hindi, Shukra in Hindi with Roman letters). Never write D9, varga, lagna, transit or dasha. Never a bare 'because of Saturn' or 'Shani ke karan': that is true of everyone. No house numbers, "
          "degrees, aspects, yoga names or other terms unless the question asks about them. It must be the same cause as in "
          "planetary_reason. ")
 TALK = ("Talk as a wise elder of the family talks on the phone: short sentences, everyday words, and a scene from daily life in "
@@ -162,8 +162,8 @@ def build_app_prompt(facts: dict, question: str, categories: list, short: bool =
         "1. say_to_client, in flowing sentences without headings: the first sentence answers the question itself (yes, no, "
         "when, what or why; a why question starts with what is behind it, not with a date). Then, in the order that reads best: since when it has been so and how it shows in their life, the "
         "cause, until when this phase can last, and what changes after it. If they ask when, give the strongest period first "
-        "and, if there is one, a second; then since when and why it has been held up. Two times are enough, three at most, each one "
-        "useful. Speak of signs and tendencies ('there are signs of', 'can last until'), never as fixed fate. "
+        "and, if there is one, a second; then since when and why it has been held up. Two times are best and three the most: one since when, "
+        "one or two for the change. Speak of signs and tendencies ('there are signs of', 'can last until'), never as fixed fate. "
         f"{CAUSE}{TALK}{'45 to 75' if short else '60 to 110'} words. {HIT if short else ''}Speak to them directly. No greeting, praise, general advice or repetition. "
         "Give a remedy only if they ask for one: simple, low cost and safe.",
         "2. planetary_reason (kept for our check, the person does not see it): the one to three strongest placements, dasha periods or transits that cause this result, "
@@ -288,6 +288,20 @@ _ORDINAL = re.compile(r"(\d+)\s*(वें|वे|वां|वाँ|वीं)
 _ROMAN_ORDINAL = {"वें": "ve", "वे": "ve", "वां": "va", "वाँ": "va", "वीं": "vi"}
 
 
+# English, Hindi in Roman letters, Hindi. The AI mixes them: "Shukra का", or "Budh" in an English answer (31-12-2026).
+_PLANETS = (("Sun", "Surya", "सूर्य"), ("Moon", "Chandra", "चंद्र"), ("Mars", "Mangal", "मंगल"), ("Mercury", "Budh", "बुध"),
+            ("Jupiter", "Guru", "गुरु"), ("Venus", "Shukra", "शुक्र"), ("Saturn", "Shani", "शनि"), ("Rahu", "Rahu", "राहु"),
+            ("Ketu", "Ketu", "केतु"))
+
+
+def _planet_names(text: str, language) -> str:
+    if language not in ("en", "hinglish", "hi"):
+        return text
+    column = 2 if re.search(r"[\u0900-\u097F]", text) else ("en", "hinglish").index(language) if language != "hi" else 1
+    names = {name: row[column] for row in _PLANETS for name in row[:2]}
+    return re.sub(rf"\b({'|'.join(names)})\b", lambda m: names[m[1]], text)
+
+
 def parse_app_answer(raw: str, facts: dict, categories: list) -> tuple:
     """(answer text, category or None). Raises ValueError if the answer is unusable."""
     parts = _checked(raw, facts, ("say_to_client", "planetary_reason"))
@@ -303,7 +317,7 @@ def parse_app_answer(raw: str, facts: dict, categories: list) -> tuple:
     if warnings:
         logger.warning("ask now desk answer has a year that is not from the facts")
     category = data.get("concern_category")
-    main = "\n\n".join(lines)
+    main = _planet_names("\n\n".join(lines), data.get("language"))
     # planetary_reason only makes the AI name its ground: a normal user gets one short cause inside the answer (CAUSE).
     text = f"{main}\n\n{DISCLAIMER}"
     # Two planets can change on the same day; the filled-in dates must not read "05-12-2026 and 05-12-2026".
