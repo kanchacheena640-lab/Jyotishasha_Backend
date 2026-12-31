@@ -90,6 +90,9 @@ class Western(unittest.TestCase):
         full = [d["date"] for d in days if d["moon"]["lit"] >= 99]
         self.assertIn("2027-01-22", full)  # full moon 22 January 2027, 12:17 UTC
         self.assertEqual(next(d for d in days if d["date"] == "2027-01-22")["moon"]["phase"], "Full Moon")
+        self.assertEqual([reading.moon_phase(a) for a in (0, 45, 90, 135, 180, 240, 270, 300, 357)],
+                         ["New Moon", "Waxing Crescent", "First Quarter", "Waxing Gibbous", "Full Moon",
+                          "Waning Gibbous", "Last Quarter", "Waning Crescent", "New Moon"])
 
     def test_date_only_big_three_and_year(self):
         chart = birth_chart("1990-03-20")

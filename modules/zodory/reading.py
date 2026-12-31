@@ -7,8 +7,8 @@ import jyotish_sky as sky_maths
 from modules.zodory import chart as maths
 from modules.zodory import texts
 
-PHASES = ("New Moon", "Waxing Crescent", "First Quarter", "Waxing Gibbous",
-          "Full Moon", "Waning Gibbous", "Last Quarter", "Waning Crescent")
+MAIN_PHASES = ("New Moon", "First Quarter", "Full Moon", "Last Quarter")
+BETWEEN = ("Waxing Crescent", "Waxing Gibbous", "Waning Gibbous", "Waning Crescent")
 _HALF_DAY = {"Sun": 0.5, "Mercury": 0.7, "Venus": 0.6, "Mars": 0.33}  # degrees moved in half a day
 _EASY = {"conjunction": 0, "trine": 1, "sextile": 1, "square": 2, "opposition": 2}
 
@@ -28,6 +28,15 @@ def big_three(chart):
     out.append({"key": "Rising", "label": "Rising sign", "signs": [rising] if rising else [],
                 "text": texts.RISING[rising] if rising else "Needs your birth time and place."})
     return out
+
+
+def moon_phase(apart):
+    """Name of the phase; `apart` is how far the Moon is ahead of the Sun. A main phase is named only
+    on its own day (the Moon gains about 12 degrees a day)."""
+    nearest = round(apart / 90)
+    if abs(apart - nearest * 90) <= 6.5:
+        return MAIN_PHASES[nearest % 4]
+    return BETWEEN[int(apart // 90)]
 
 
 def _house_from(chart, sign):
@@ -86,7 +95,7 @@ def today(chart, on, utc_offset=0):
     return {
         "date": on.isoformat(),
         "title": title, "text": line, "why": why,
-        "moon": {"sign": sign, "phase": PHASES[int((apart + 22.5) // 45) % 8],
+        "moon": {"sign": sign, "phase": moon_phase(apart),
                  "lit": round((1 - math.cos(math.radians(apart))) * 50), "growing": growing},
         "focus": focus,
         "retrograde": [p for p in ("Mercury", "Venus", "Mars") if sky_maths.is_retrograde(jd, p)],
