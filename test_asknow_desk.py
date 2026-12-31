@@ -65,7 +65,7 @@ class DeskEngineTests(unittest.TestCase):
         client = FakeClient(reply())
         out = ask(client)
         self.assertIn(f"Naukri {dmy(NEXT['start'])} ke baad", out["answer"])
-        self.assertNotIn("Dashmesh", out["answer"])  # the planets behind it are not for the user
+        self.assertNotIn("Dashmesh", out["answer"])  # the full reason is only for our check
         self.assertTrue(out["answer"].endswith(asknow_desk.DISCLAIMER))  # the app translates exactly this line
         self.assertEqual(out["concern_category"], "Job & Career")
         self.assertEqual(client.options, {"timeout": 20, "max_retries": 0})
@@ -75,6 +75,17 @@ class DeskEngineTests(unittest.TestCase):
         prompt = asknow_desk.build_app_prompt(FACTS, QUESTION, CATEGORIES)
         for text in ("D9", "D10", "ANTARDASHA PERIODS", "PLANET STAYS", "Topic: career", QUESTION, "Job & Career, Other"):
             self.assertIn(text, prompt)
+
+    def test_answer_has_cause_effect_and_end(self):
+        """Owner's rule: because of this, that is happening, and it can last until then."""
+        for short in (True, False):
+            prompt = asknow_desk.build_app_prompt(FACTS, QUESTION, CATEGORIES, short)
+            self.assertIn("the cause in the chart, what it does in their matter now, and until when", prompt)
+            self.assertIn(asknow_desk.CAUSE, prompt)
+            self.assertNotIn("no planets, houses", prompt)
+        free = asknow_desk.build_now_prompt(FACTS, QUESTION, CATEGORIES, True)
+        self.assertIn(asknow_desk.CAUSE, free)
+        self.assertIn("Do not say anything about the future", free)
 
     def test_unusable_answers_and_errors_raise(self):
         """Raising is what gives the question back to the user."""

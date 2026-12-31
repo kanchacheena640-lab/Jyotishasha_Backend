@@ -20,6 +20,11 @@ logger = logging.getLogger("chat_engine")
 DISCLAIMER = "This answer is for astrological guidance only."
 HIT = ("Every sentence must hit: name the exact matter and how it shows in their day, so that they feel it is about them. "
        "Cut everything else. ")
+# Owner's rule, 31-12-2026: the reader is satisfied when the answer has a cause, an effect and an end.
+CAUSE = ("The cause is one short clause with the one running dasha or transit that matters most, in words anyone knows, like "
+         "'because of Saturn's present position' or 'Shani ki abhi ki sthiti ke karan'. Name one planet, or two if they act "
+         "together. No house numbers, lords, aspects, degrees, yoga names or other terms unless the question asks about them, "
+         "and no second sentence about planets. It must be the same cause as in planetary_reason. ")
 
 
 def enabled() -> bool:
@@ -77,10 +82,14 @@ def build_app_prompt(facts: dict, question: str, categories: list, short: bool =
         *_method(facts),
         "",
         "ANSWER: two parts only",
-        "1. say_to_client: the first sentence answers the question itself (yes, no, when or what). Then only what they "
-        "need: what will happen, when, and what to do. If they ask when, give the strongest period and, if there is one, "
-        f"a second. {'25 to 50' if short else '50 to 110'} words. {HIT if short else ''}Speak to them directly. No greeting, praise, general advice or repetition, "
-        "and no planets, houses, dasha or other astrology terms unless the question asks about them. Give a remedy only if they ask for one: simple, low cost and safe.",
+        "1. say_to_client: it must leave the person satisfied, so it always holds three things, in flowing sentences "
+        "without headings: the cause in the chart, what it does in their matter now, and until when. The first sentence "
+        "answers the question itself (yes, no, when, what or why). If they ask why something is wrong, say because of what, "
+        "what is happening between them or in the matter, until when this phase can last, and what changes after it. If they "
+        "ask when, give the strongest period, its cause and, if there is one, a second period. Speak of signs and "
+        "tendencies ('there are signs of', 'can last until'), never as fixed fate. "
+        f"{CAUSE}{'35 to 65' if short else '50 to 110'} words. {HIT if short else ''}Speak to them directly. No greeting, praise, general advice or repetition. "
+        "Give a remedy only if they ask for one: simple, low cost and safe.",
         "2. planetary_reason (kept for our check, the person does not see it): the one to three strongest placements, dasha periods or transits that cause this result, "
         + ("in one short sentence." if short else "including one that goes against it if it matters. 1 to 3 short sentences."),
         "",
@@ -144,7 +153,7 @@ def build_now_prompt(facts: dict, question: str, categories: list, short: bool =
         "",
         "ANSWER: three parts",
         "1. say_to_client: one or two short sentences that answer only the question asked, with one time at most. "
-        + _opening(question),
+        + _opening(question) + " Put the cause into it. " + CAUSE,
         f"2. points: {'one or two' if short else 'two or three'}, the strongest first (only one if the chart shows only one). area is "
         "one to three words: the matter in it (work, money, marriage, family, health, mind...). what is "
         f"{'15 to 25' if short else '25 to 45'} words: {HIT if short else ''}what exactly went or goes "
@@ -152,7 +161,7 @@ def build_now_prompt(facts: dict, question: str, categories: list, short: bool =
         "when, and the reason behind it in plain words. If they ask about one matter, every point is about that matter.",
         "3. planetary_reason (kept for our check, the person does not see it): the placements, dasha periods or transits behind these points, in the same order. "
         f"{'One short sentence' if short else '2 to 4 short sentences'}, with a time only if it is not in the points already.",
-        "Speak to them directly. No greeting, praise, advice or repetition, and no astrology terms in the first two parts.",
+        "Speak to them directly. No greeting, praise, advice or repetition, and no astrology terms in the first two parts except that one cause.",
         "",
         "RULES",
         *SAFETY,
@@ -213,7 +222,7 @@ def parse_app_answer(raw: str, facts: dict, categories: list) -> tuple:
         logger.warning("ask now desk answer has a year that is not from the facts")
     category = data.get("concern_category")
     main = "\n\n".join(lines)
-    # planetary_reason only makes the AI name its ground: a normal user gets the plain answer (owner's rule, 31-12-2026).
+    # planetary_reason only makes the AI name its ground: a normal user gets one short cause inside the answer (CAUSE).
     text = f"{main}\n\n{DISCLAIMER}"
     # Two planets can change on the same day; the filled-in dates must not read "05-12-2026 and 05-12-2026".
     text = _SAME_DATE.sub(r"\1", text)
