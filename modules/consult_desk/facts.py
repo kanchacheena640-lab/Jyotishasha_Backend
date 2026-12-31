@@ -222,7 +222,7 @@ def known_periods(facts: dict) -> dict:
     out = {}
     for r in facts["dasha"]["antardashas"]:
         out[r["id"]] = {"label": f"{r['mahadasha']} / {r['antardasha']}", "start": r["start"], "end": r["end"]}
-    for r in facts["dasha"]["pratyantars"]:
+    for r in (*facts["dasha"]["pratyantars"], *facts["dasha"].get("later_pratyantars", ())):  # later: Ask Now only
         out[r["id"]] = {"label": f"{r['mahadasha']} / {r['antardasha']} / {r['pratyantar']}",
                         "start": r["start"], "end": r["end"]}
     for r in facts["transits"]["stays"]:
