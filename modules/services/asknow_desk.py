@@ -10,6 +10,7 @@ import json
 import logging
 import os
 import re
+from datetime import date, timedelta
 
 from modules.consult_desk.facts import build_facts, known_periods
 from modules.consult_desk.prompt import PERIOD_ID, SAFETY, _birth_time_rules, _checked, _date_rule, _method, facts_text
@@ -34,16 +35,68 @@ TALK = ("Talk as a wise elder of the family talks on the phone: short sentences,
 UNTOLD = [
     "WHAT MAKES THEM THINK 'HOW DID THEY KNOW?' (find it before you write)",
     "Only something true in this chart that they did not tell you. For the matter of the question find:",
-    "- since when: the start of the past or running period or planet stay that really hit the houses of this matter, so that "
-    "they can check it against their own memory;",
+    "- since when: the start of the period or planet stay that really hit the houses of this matter, so that they can check it "
+    "against their own memory. It lies in the last 18 months, unless the question itself speaks of a longer time;",
     "- its own form here: read from the sign, house, ruler and occupants of this matter, the Moon and D9 how it goes in "
     "this person's life and not in others': what stands in between (family, money, distance, work, pride, doubt, silence), "
     "who pulls back first, what they keep doing or keep to themselves.",
     "Test every sentence: if it would fit most people who ask this question, or everybody in this year's transits, replace it "
     "with what only this chart shows. Take only what two or more facts agree on. Do not invent a detail, an event or another "
-    "person, and never accuse anyone of cheating or bad intentions: one wrong detail costs their trust.",
+    "person, tell what the asker does and feels rather than what somebody else does or thinks, and never accuse anyone of cheating or bad intentions: one wrong detail costs their trust.",
     "",
 ]
+FINAL_CHECK = [
+    "BEFORE YOU ANSWER, read say_to_client once more: no house number (8ve ghar), no D9, D7 or other chart name, no word for "
+    "lagna, dasha or transit; the person is addressed in one way throughout (in Hindi always aap); and the times are the ones "
+    "that belong to this matter, not simply the start or end of the running mahadasha or antardasha.",
+    "",
+]
+RECENT_DAYS, AHEAD_DAYS = 550, 900
+_ASPECTS = {"Saturn": (3, 7, 10), "Jupiter": (5, 7, 9), "Mars": (4, 7, 8)}
+
+
+def matter_times(facts: dict) -> list:
+    """The dated changes that touch the main houses of the question's matter. Without this list the AI takes the start and
+    the end of the running dasha for every question (31-12-2026: one date in 8 of 10 answers), and five answers look alike."""
+    if facts["topic"] in ("present", "general"):
+        return []
+    today, main = date.fromisoformat(facts["today"]), facts["focus_houses"][:2]
+    natal = {p["name"]: p for p in facts["planets"]}
+
+    def by_dasha(planet: str) -> str:
+        p = natal.get(planet, {})
+        ruled = [h for h in p.get("lord_of", []) if h in main]
+        if ruled:
+            return f"{planet} rules house {ruled[0]}"
+        return f"{planet} sits in house {p['house']}" if p.get("house") in main else ""
+
+    def by_transit(row: dict) -> str:
+        house = row["house_from_lagna"]
+        if house in main:
+            return f"{row['planet']} passes through house {house}"
+        hit = [h for h in main if (h - house) % 12 + 1 in _ASPECTS.get(row["planet"], (7,))]
+        return f"{row['planet']} looks at house {hit[0]}" if hit else ""
+
+    rows = [(r, by_dasha(r["antardasha"])) for r in facts["dasha"]["antardashas"]]
+    rows += [(r, by_dasha(r["pratyantar"])) for r in facts["dasha"]["pratyantars"]]
+    rows += [(r, by_transit(r)) for r in facts["transits"]["stays"]]
+    since, until = [], []
+    for r, why in rows:
+        start, end = date.fromisoformat(r["start"]), date.fromisoformat(r["end"])
+        if not why:
+            continue
+        if today - timedelta(days=RECENT_DAYS) <= start <= today:
+            since.append(f"- {{{r['id']}.start}}: {why}")
+        if today < start <= today + timedelta(days=AHEAD_DAYS):
+            until.append(f"- {{{r['id']}.start}}: begins, {why}")
+        if start <= today < end <= today + timedelta(days=AHEAD_DAYS):
+            until.append(f"- {{{r['id']}.end}}: ends, {why}")
+    if not since and not until:
+        return []
+    return ["TIMES THAT BELONG TO THIS MATTER (take the times of the answer from here whenever they agree with your judgement)",
+            "Since when:", *(since or ["- nothing recent: say how it has been, without a date"]),
+            "Until when, or from when it changes:", *(until or ["- nothing close: use the periods above"]), ""]
+
 
 def enabled() -> bool:
     return os.getenv("ASKNOW_DESK_ENGINE", "").strip().lower() in ("1", "true", "yes", "on")
@@ -130,9 +183,11 @@ def build_app_prompt(facts: dict, question: str, categories: list, short: bool =
         "CALCULATED FACTS",
         facts_text(facts),
         "",
+        *matter_times(facts),
         *_chat_so_far(history),
         f"QUESTION: {question}",
         "",
+        *FINAL_CHECK,
         language_rule(question),
         "concern_category is the problem behind the question, never the hoped-for outcome (a question about a patch-up is "
         f"about the breakup). Copy exactly one of: {', '.join(categories)}.",

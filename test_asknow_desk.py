@@ -16,7 +16,7 @@ os.environ.pop("ASKNOW_DESK_ENGINE", None)
 from flask import Flask
 from flask_jwt_extended import JWTManager
 
-from modules.consult_desk.facts import dmy
+from modules.consult_desk.facts import dmy, known_periods
 from modules.consult_desk.topics import detect_topic
 from modules.services import asknow_desk, chat_engine
 from routes.routes_consult_desk import routes_consult_desk
@@ -106,6 +106,22 @@ class DeskEngineTests(unittest.TestCase):
             asknow_desk.parse_app_answer(reply(say_to_client=f"Yeh {NEXT['id']} me theek hoga."), FACTS, CATEGORIES)
         with self.assertRaises(ValueError):
             asknow_desk.check_past(reply(say_to_client=f"{NEXT['id']}.end tak"), FACTS)
+
+    def test_each_matter_has_its_own_times(self):
+        """Five answers with the same two dates do not look like five answers."""
+        lists = {}
+        for q in ("Meri naukri kab lagegi?", "Usse baat kyu nahi hoti?", "Mera ghar kab banega?", "Paisa kyu nahi tikta?"):
+            facts = asknow_desk.facts_for(BIRTH, q)
+            lists[q] = asknow_desk.matter_times(facts)
+            known = known_periods(facts)
+            today = facts["today"]
+            since = lists[q][2:lists[q].index("Until when, or from when it changes:")]
+            for line in since:
+                for m in asknow_desk.PERIOD_ID.finditer(line):
+                    self.assertLessEqual(known[m[1]][m[2]], today)
+            self.assertIn(lists[q][0], asknow_desk.build_app_prompt(facts, q, CATEGORIES, True))
+        self.assertEqual(len({tuple(v) for v in lists.values()}), 4)
+        self.assertEqual(asknow_desk.matter_times(asknow_desk.facts_for(BIRTH, "Mann kyu nahi lagta")), [])
 
     def test_old_app_versions_get_the_quick_prompt(self):
         client = FakeClient(reply())
