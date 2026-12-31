@@ -12,7 +12,7 @@ import os
 import re
 from datetime import date, timedelta
 
-from modules.consult_desk.facts import build_facts, known_periods
+from modules.consult_desk.facts import build_facts, known_periods, pratyantars
 from modules.consult_desk.prompt import PERIOD_ID, SAFETY, _birth_time_rules, _checked, _date_rule, _method, facts_text
 from modules.consult_desk.topics import detect_topic
 
@@ -98,6 +98,94 @@ def matter_times(facts: dict) -> list:
             "Until when, or from when it changes:", *(until or ["- nothing close: use the periods above"]), ""]
 
 
+WINDOW_DAYS, SHORTEST_WINDOW, NEARLY = 1460, 45, 2
+
+
+def best_times(facts: dict) -> list:
+    """[(start id, end id)], the strongest coming window of the matter first, then a second one apart from it.
+
+    The same chart and question must get the same answer twice; the AI picked 2028 once and 2027 the next time (31-12-2026).
+    Points: the antardasha lord counts most, then the pratyantar lord (each by its link to the matter's houses and as
+    significator), then Jupiter and Saturn passing through or looking at the main houses. Later windows lose a little. A window grows over its
+    neighbours while they are nearly as strong: a real chance is seldom three weeks wide.
+    None for matters whose houses are troubles (health, legal): there a strong period is not a good one."""
+    if facts["topic"] in ("present", "general", "health", "legal"):
+        return []
+    today = facts["today"]
+    limit = (date.fromisoformat(today) + timedelta(days=WINDOW_DAYS)).isoformat()
+    main, focus = facts["focus_houses"][:2], facts["focus_houses"]
+    natal = {p["name"]: p for p in facts["planets"]}
+
+    def link(planet: str) -> float:
+        p = natal.get(planet, {})
+        houses = [*p.get("lord_of", []), p.get("house")]
+        return (2 if any(h in main for h in houses) else 1 if any(h in focus for h in houses) else 0) + (planet in facts["karakas"])
+
+    def helps(row: dict) -> bool:
+        house = row["house_from_lagna"]
+        return any(h == house or (h - house) % 12 + 1 in _ASPECTS[row["planet"]] for h in main)
+
+    antars, pratyantar_rows = facts["dasha"]["antardashas"], [*facts["dasha"]["pratyantars"],
+                                                                      *facts["dasha"].get("later_pratyantars", ())]
+    stays = [t for t in facts["transits"]["stays"] if t["planet"] in ("Jupiter", "Saturn")]
+    edges = {}  # date -> "A9.start": every cut is a date that has an id
+    for row in (*antars, *pratyantar_rows, *stays):
+        for edge in ("start", "end"):
+            if today < row[edge] <= limit:
+                edges.setdefault(row[edge], f"{row['id']}.{edge}")
+
+    def on(rows: list, day: str):
+        return next((x for x in rows if x["start"] <= day < x["end"]), None)
+
+    parts = []
+    days = [today, *sorted(edges)]
+    for start, end in zip(days, days[1:]):
+        antar, praty = on(antars, start), on(pratyantar_rows, start)
+        if antar is None:
+            continue
+        score = 3 * link(antar["antardasha"]) + 2 * (link(praty["pratyantar"]) if praty else 1)
+        for planet, points in (("Jupiter", 3), ("Saturn", 1.5)):
+            stay = on([t for t in stays if t["planet"] == planet], start)
+            score += points if stay and helps(stay) else 0
+        if parts and parts[-1]["score"] == score and parts[-1]["end"] == start:
+            parts[-1]["end"] = end
+        else:
+            parts.append({"start": start, "end": end, "score": score})
+
+    def rank(i: int) -> tuple:
+        # Whole half-years, so that the order does not change from one day to the next.
+        p = parts[i]
+        later = (int(p["start"][:4]) - int(today[:4])) * 2 + (p["start"][5:7] > "06")
+        return (-(p["score"] - 0.5 * later), p["start"])
+
+    found, used = [], set()
+    for i in sorted(range(len(parts)), key=rank):
+        first = last = i
+        while first - 1 >= 0 and first - 1 not in used and parts[first - 1]["score"] >= parts[i]["score"] - NEARLY:
+            first -= 1
+        while last + 1 < len(parts) and last + 1 not in used and parts[last + 1]["score"] >= parts[i]["score"] - NEARLY:
+            last += 1
+        start, end = parts[first]["start"], parts[last]["end"]
+        if i in used or (date.fromisoformat(end) - date.fromisoformat(start)).days < SHORTEST_WINDOW:
+            continue
+        found.append((edges.get(start, ""), edges[end]))
+        used.update(range(first - 1, last + 2))  # the second one must not touch the first
+        if len(found) == 2:
+            break
+    return found
+
+
+def _best_times_text(facts: dict) -> list:
+    times = best_times(facts)
+    if not times:
+        return []
+    spans = [f"from {{{start}}} to {{{end}}}" if start else f"from now to {{{end}}}" for start, end in times]
+    return ["STRONGEST TIMES FOR THIS MATTER (calculated by a fixed rule; the person must get the same time each time they ask)",
+            f"- strongest: {spans[0]}", *([f"- second: {spans[1]}"] if len(spans) > 1 else []),
+            "If the question asks when, or when it gets better, the main time in the answer is the strongest one here, and a "
+            "second time is the second one here. Name no other window as strong. The chart still decides yes, mixed or weak.", ""]
+
+
 def enabled() -> bool:
     return os.getenv("ASKNOW_DESK_ENGINE", "").strip().lower() in ("1", "true", "yes", "on")
 
@@ -110,6 +198,16 @@ def facts_for(birth: dict, question: str, past_only: bool = False, history: list
         topic = "present"
     facts = build_facts({"dob": birth["dob"], "tob": str(birth["tob"])[:5], "lat": birth["lat"], "lng": birth["lng"]},
                         topic, long_past=past_only)
+    if not past_only:
+        rows, later = facts["dasha"], []
+        until = (date.fromisoformat(facts["today"]) + timedelta(days=WINDOW_DAYS)).isoformat()
+        for a in rows["antardashas"]:
+            if a["state"] == "future" and a["start"] < until:
+                for p in pratyantars(a["antardasha"], a["start"], a["end"]):
+                    later.append({"id": f"P{len(rows['pratyantars']) + len(later) + 1}", "mahadasha": a["mahadasha"],
+                                  "antardasha": a["antardasha"], "pratyantar": p["planet"], "start": p["start"],
+                                  "end": p["end"], "state": "future"})
+        rows["later_pratyantars"] = later  # for best_times; they are not in the AI's list of facts
     if past_only:
         # What is not in the facts cannot slip into the answer.
         dasha, transits = facts["dasha"], facts["transits"]
@@ -184,6 +282,7 @@ def build_app_prompt(facts: dict, question: str, categories: list, short: bool =
         facts_text(facts),
         "",
         *matter_times(facts),
+        *_best_times_text(facts),
         *_chat_so_far(history),
         f"QUESTION: {question}",
         "",

@@ -130,6 +130,25 @@ class DeskEngineTests(unittest.TestCase):
             text, _ = asknow_desk.parse_app_answer(reply(say_to_client=said, language=language), FACTS, CATEGORIES)
             self.assertIn(shown, text)
 
+    def test_the_same_question_has_the_same_strongest_time(self):
+        facts = asknow_desk.facts_for(BIRTH, "Meri shaadi kab hogi?")
+        periods = known_periods(facts)
+        times = asknow_desk.best_times(facts)
+        self.assertEqual(times, asknow_desk.best_times(asknow_desk.facts_for(BIRTH, "मेरी शादी कब होगी?")))
+        spans = []
+        for start, end in times:
+            (name, edge), (last, last_edge) = (start or "now.start").split("."), end.split(".")
+            spans.append((periods[name][edge] if start else facts["today"], periods[last][last_edge]))
+        self.assertTrue(spans)
+        for start, end in spans:
+            self.assertLessEqual(facts["today"], start)
+            self.assertLess(start, end)
+        if len(spans) == 2:
+            self.assertTrue(spans[0][1] < spans[1][0] or spans[1][1] < spans[0][0])
+        self.assertIn("{" + times[0][1] + "}", asknow_desk.build_app_prompt(facts, "Meri shaadi kab hogi?", CATEGORIES, True))
+        for q in ("Meri sehat kab theek hogi?", "Court case kab khatam hoga?", "Mann kyu nahi lagta"):
+            self.assertEqual(asknow_desk.best_times(asknow_desk.facts_for(BIRTH, q)), [], q)
+
     def test_old_app_versions_get_the_quick_prompt(self):
         client = FakeClient(reply())
         ask(client)
