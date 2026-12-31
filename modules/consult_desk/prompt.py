@@ -265,6 +265,10 @@ def build_milan_reading_prompt(facts: dict, language: str = "hi", time_quality=N
     ])
 
 
+# The AI sometimes forgets the braces (31-12-2026: "Yeh A7.start se bani"), so they are optional.
+PERIOD_ID = re.compile(r"\{\s*([BG]?[APT]\d+)\.(start|end)\s*\}|\b([BG]?[APT]\d+)\.(start|end)\b")
+
+
 def _checked(raw: str, facts: dict, keys: tuple) -> dict:
     """The AI's texts with real dates in place of {A3.end}, plus warnings. Raises ValueError if unusable."""
     try:
@@ -275,9 +279,10 @@ def _checked(raw: str, facts: dict, keys: tuple) -> dict:
     known = {dmy(p[k]) for p in periods.values() for k in ("start", "end")}
 
     def fill(m: re.Match) -> str:
-        if m[1] not in periods:
+        name, edge = m[1] or m[3], m[2] or m[4]
+        if name not in periods:
             raise ValueError("AI pointed to an unknown period")
-        return dmy(periods[m[1]][m[2]])
+        return dmy(periods[name][edge])
 
     out, warnings = {}, []
     for key in keys:
@@ -285,7 +290,7 @@ def _checked(raw: str, facts: dict, keys: tuple) -> dict:
         text = " ".join(value.split())[:3000] if isinstance(value, str) else ""
         if not text:
             raise ValueError("AI answer is incomplete")
-        text = re.sub(r"\{\s*([BG]?[APT]\d+)\.(start|end)\s*\}", fill, text)
+        text = re.sub(PERIOD_ID, fill, text)
         if "{" in text or "}" in text:
             raise ValueError("AI left a period unfilled")
         # Any other year is one the AI wrote itself, so it was never checked.
