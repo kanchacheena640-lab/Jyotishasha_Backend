@@ -67,9 +67,9 @@ def chips(on: date) -> list:
 def free_daily_limit() -> int:
     """Free answers a day for everybody together, so a bad day cannot cost much."""
     try:
-        return int(os.getenv("ZODORY_FREE_DAILY_LIMIT") or 100)
+        return int(os.getenv("ZODORY_FREE_DAILY_LIMIT") or 30)
     except ValueError:
-        return 100
+        return 30
 
 
 # ---- the facts and the prompt ----
@@ -166,6 +166,13 @@ def _running(**filters) -> int:
         ZodoryQuestion.created_at > datetime.utcnow() - STALE).count()
 
 
+def empty_old_answers() -> None:
+    """Runs whenever anybody opens the app or asks."""
+    ZodoryQuestion.query.filter(ZodoryQuestion.created_at < datetime.utcnow() - KEEP_ANSWER,
+                                ZodoryQuestion.answer.isnot(None)).update({"answer": None}, synchronize_session=False)
+    db.session.commit()
+
+
 def start(wallet: ZodoryWallet, request_id: str, person: dict, question: str, on: date, country) -> dict:
     """What `read` gives. The free question of the day goes first, then the pack."""
     row = ZodoryQuestion.query.filter_by(wallet_id=wallet.id, request_id=request_id).first()
@@ -173,9 +180,7 @@ def start(wallet: ZodoryWallet, request_id: str, person: dict, question: str, on
         return read(wallet, request_id)
     if _CRISIS.search(question):
         return {"status": "done", "source": "none", **crisis(country)}
-    ZodoryQuestion.query.filter(ZodoryQuestion.created_at < datetime.utcnow() - KEEP_ANSWER,
-                                ZodoryQuestion.answer.isnot(None)).update({"answer": None}, synchronize_session=False)
-    db.session.commit()
+    empty_old_answers()
     free = wallet.free_day is None or on > wallet.free_day
     if free:
         used = ZodoryQuestion.query.filter_by(source="free", status="done").filter(

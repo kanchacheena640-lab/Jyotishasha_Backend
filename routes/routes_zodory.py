@@ -112,6 +112,7 @@ def wallet_new():
 def wallet_read():
     def work(body, code):
         wallet.check_refunds_sometimes()
+        prashna.empty_old_answers()
         return {"wallet": wallet.view(wallet.find(code))}
     return _wallet_answer(work)
 

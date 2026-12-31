@@ -269,7 +269,7 @@ def samvatsara(person):
             why.append(f"{w['planet']} is in {w['type']} with your {w['point']}, closest around "
                        f"{times.MONTHS[w['peak'].month - 1]} {w['peak'].day}.")
         items = [f"{name} around {times.MONTHS[d.month - 1]} {d.day} in {s}: "
-                 f"{'a good time to begin something with' if name == 'New Moon' else 'something comes clear about'} "
+                 f"{'a good time to begin something about' if name == 'New Moon' else 'something comes clear about'} "
                  f"{texts.HOUSE[house(s)]}." for d, name, s in sky["moons"][month]]
         out.append(_section(f"{times.MONTHS[month - 1]} {YEAR}", *text, items=items, why=" ".join(why)))
     out.append(_section("Three things to carry through the year", items=b["try"][str(homes[-1])]))
