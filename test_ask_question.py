@@ -23,6 +23,7 @@ from models import Order
 from modules.ask_question import free_once, funnel, service, streak, web_login
 from modules.ask_question.models import AskFreeUse, AskStreak, AskVisitStep
 from modules.auth.models import User
+from modules.models_asknow_request import AskNowRequest
 from modules.models_chat_pack import ChatPack
 from modules.reviews import rate_limit
 from modules.services import asknow_desk, chat_pack_service
@@ -111,6 +112,38 @@ class AskTests(unittest.TestCase):
         with app.app_context():
             db.session.add(ChatPack(user_id=user_id, amount=99, questions_total=questions, status="success"))
             db.session.commit()
+
+    # --- the open chat
+    def test_the_app_chat_goes_into_a_paid_answer_and_is_not_stored(self):
+        jwt = self.app_user()
+        self.add_pack(jwt)
+        self.answers(ai("Haan."))
+        chat = [{"question": f"Naukri sawal {i}?", "answer": f"Jawab {i} " + "x" * 2000} for i in range(5)] + ["junk", {"question": 3}]
+        out = self.ask_and_wait(jwt, question="Kab?", history=chat[:5])
+        self.assertEqual(out["status"], "done")
+        prompt = self.ai_calls[0]
+        self.assertNotIn("Naukri sawal 1?", prompt)  # only the last three
+        for text in ("Naukri sawal 2?", "Jawab 4", "Topic: career", "QUESTION: Kab?"):
+            self.assertIn(text, prompt)
+        self.assertNotIn("x" * 900, prompt)
+        with app.app_context():
+            rows = AskNowRequest.query.filter_by(user_id=self.user_id(jwt)).all()
+            self.assertEqual(len(rows), 1)
+            self.assertNotIn("Naukri sawal", rows[0].response_json)
+        # Every next question costs one, also inside a chat.
+        self.assertEqual(self.status(jwt)[1], 4)
+        # Broken rows are dropped; without a chat, one word is no question.
+        self.assertEqual(self.ask(jwt, question="Kab?", history=chat[5:]).status_code, 400)
+
+    def test_no_chat_in_a_free_answer_or_on_the_website(self):
+        chat = [{"question": "Naukri kab?", "answer": "March mein."}]
+        self.answers(GOOD, ai("Haan."))
+        self.assertEqual(self.ask_and_wait(self.app_user(), history=chat)["source"], "free")
+        web = self.login()
+        self.add_pack(web)
+        self.assertEqual(self.ask_and_wait(web, history=chat)["source"], "pack")
+        self.assertEqual(len(self.ai_calls), 2)
+        self.assertFalse([p for p in self.ai_calls if "March mein." in p])
 
     # --- login
     def test_code_login(self):

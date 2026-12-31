@@ -6,7 +6,7 @@
   POST /api/ask/streak         {day, shared}         the app showed today's horoscope or Panchang, or shared a card
   POST /api/ask/verdict        {matched}             did the app's free answer match? "no" opens one more try
   GET  /api/ask/status                               free question left? questions left in the pack?
-  POST /api/ask/question       {request_id, birth, question, retry}  starts the answer
+  POST /api/ask/question       {request_id, birth, question, retry, history}  starts the answer
   GET  /api/ask/answer/<request_id>                  running | done | failed
   POST /api/ask/pack/order                           Razorpay order for 5 questions, Rs 99 (website)
   POST /api/ask/pack/verify    {order_id, payment_id, razorpay_signature}
@@ -35,6 +35,7 @@ routes_ask = Blueprint("routes_ask", __name__)
 logger = logging.getLogger("ask_question")
 
 MAX_QUESTION = 500
+HISTORY_TURNS, MAX_HISTORY_ANSWER = 3, 900
 DAY = 24 * 3600
 
 
@@ -165,6 +166,14 @@ def ask_verdict(user_id, channel):
     return jsonify({"success": True, **service.status(user_id)}), 200
 
 
+def _history(raw) -> list:
+    """The open chat, sent along by the app with every question. It is used for this one answer and never stored."""
+    rows = [r for r in raw if isinstance(r, dict)] if isinstance(raw, list) else []
+    out = [{"question": " ".join(str(r.get("question") or "").split())[:MAX_QUESTION],
+            "answer": " ".join(str(r.get("answer") or "").split())[:MAX_HISTORY_ANSWER]} for r in rows[-HISTORY_TURNS:]]
+    return [r for r in out if r["question"] and r["answer"]]
+
+
 @routes_ask.route("/api/ask/question", methods=["POST"])
 @signed_in
 def ask_question(user_id, channel):
@@ -174,12 +183,14 @@ def ask_question(user_id, channel):
     birth = _birth(data.get("birth"))
     if birth is None:
         return _error("bad_birth", 400)
-    if request_id is None or len(question) < 5:
+    history = _history(data.get("history")) if channel == "app" else []
+    if request_id is None or len(question) < (2 if history else 5):  # "Kab?" is enough inside a chat
         return _error("bad_question", 400)
     if not rate_limit.allow("ask-question", str(user_id), 20, 3600):
         return _error("busy", 429)
     try:
-        state = service.start(user_id, request_id, birth, question, channel, retry=data.get("retry") is True)
+        state = service.start(user_id, request_id, birth, question, channel, retry=data.get("retry") is True,
+                              history=history)
     except service.AskError as exc:
         return _error(exc.code, exc.status)
     return jsonify({"success": True, "status": state}), 202

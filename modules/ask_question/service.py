@@ -61,7 +61,7 @@ def _running(**filters) -> int:
         AskNowRequest.updated_at > datetime.utcnow() - STALE_PENDING).count()
 
 
-def start(user_id: int, request_id: str, birth: dict, question: str, channel: str, retry: bool = False) -> str:
+def start(user_id: int, request_id: str, birth: dict, question: str, channel: str, retry: bool = False, history: list = ()) -> str:
     """"running", or "done" if this very question was already answered. The earned question goes first (it has a last date),
     then the pack, then the free one."""
     existing = AskNowRequest.query.filter_by(user_id=user_id, request_id=request_id).first()
@@ -88,7 +88,7 @@ def start(user_id: int, request_id: str, birth: dict, question: str, channel: st
     if state != "new":
         return "done" if state == "done" else "running"
     threading.Thread(target=_run, daemon=True,
-                     args=(current_app._get_current_object(), user_id, request_id, birth, question, source, channel)).start()
+                     args=(current_app._get_current_object(), user_id, request_id, birth, question, source, channel, history)).start()
     return "running"
 
 
@@ -103,14 +103,16 @@ def read(user_id: int, request_id: str) -> dict:
     return {"status": "failed" if stale else "running"}
 
 
-def _generate(birth: dict, question: str, past_only: bool, short: bool = False) -> dict:
+def _generate(birth: dict, question: str, past_only: bool, short: bool = False, history: list = ()) -> dict:
     """One more try if the AI's answer breaks a rule (a made-up period, a future date in a past answer)."""
     started = time.monotonic()
-    facts = asknow_desk.facts_for(birth, question, past_only)
+    facts = asknow_desk.facts_for(birth, question, past_only, history)
     categories = get_active_category_names() or ["Other"]
     db.session.remove()  # no database connection is held while the AI writes
-    build = asknow_desk.build_now_prompt if past_only else asknow_desk.build_app_prompt
-    prompt = build(facts, question, categories, short)
+    if past_only:
+        prompt = asknow_desk.build_now_prompt(facts, question, categories, short)
+    else:
+        prompt = asknow_desk.build_app_prompt(facts, question, categories, short, history)
     raw, _ = desk._complete(prompt, FIRST_TRY_SECONDS)
     try:
         return asknow_desk.result(raw, facts, categories, past_only)
@@ -141,14 +143,16 @@ def _count_and_store(user_id: int, request_id: str, source: str, channel: str, p
     db.session.commit()
 
 
-def _run(app, user_id: int, request_id: str, birth: dict, question: str, source: str, channel: str) -> None:
+def _run(app, user_id: int, request_id: str, birth: dict, question: str, source: str, channel: str,
+         history: list = ()) -> None:
     from routes.routes_chat import _emit_asknow_event
 
     started = time.monotonic()
     with app.app_context():
         _emit_asknow_event(event_name="asknow_question_submitted", source=source)
         try:
-            out = _generate(birth, question, past_only=source in FREE_SOURCES, short=channel == "app")
+            past_only = source in FREE_SOURCES
+            out = _generate(birth, question, past_only, short=channel == "app", history=() if past_only else history)
             category = out["concern_category"]
             payload = {"answer": out["answer"], "source": "free" if source in FREE_SOURCES else source, "retry": source == "retry", "asks_future": out.get("asks_future", False),
                        "suggested_report": suggested_report(category)}
