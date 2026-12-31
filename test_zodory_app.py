@@ -234,6 +234,9 @@ class ZodoryAppTests(unittest.TestCase):
         self.assertIn((date(2027, 8, 2), "New Moon", "Leo"), moons)  # the total solar eclipse
         self.assertEqual([r[0] for r in reports._sign_runs("Saturn")], ["Aries"])
 
+    def test_the_texts_we_ship_are_complete(self):
+        self.assertEqual(reports.on_sale(), list(reports.NAMES))
+
     def test_reports_are_sold_only_with_complete_texts(self):
         with mock.patch.object(reports, "FOLDER", self._folder({})):
             self.assertEqual(reports.on_sale(), [])

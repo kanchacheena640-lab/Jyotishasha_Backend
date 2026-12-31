@@ -62,7 +62,7 @@ def crisis(country) -> dict:
 def health() -> dict:
     """An illness is never read from a chart, and such a question is not counted."""
     return {"kind": "health",
-            "answer": "A chart can't tell you anything about an illness, and guessing here wouldn't be fair to you. "
+            "answer": "A chart can't tell you anything about your health, and guessing here wouldn't be fair to you. "
                       "A doctor or nurse can give you a real answer, so please ask one soon. This question wasn't "
                       "counted, so you can still ask about something else.",
             "why": "Health questions belong with a medical professional, never with a birth chart."}
