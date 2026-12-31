@@ -20,7 +20,6 @@ logger = logging.getLogger("chat_engine")
 DISCLAIMER = "This answer is for astrological guidance only."
 HIT = ("Every sentence must hit: name the exact matter and how it shows in their day, so that they feel it is about them. "
        "Cut everything else. ")
-REASON_LABEL = {"hi": "ग्रहों का कारण", "hinglish": "Grahon ka karan", "en": "Why the planets say so"}
 
 
 def enabled() -> bool:
@@ -80,9 +79,9 @@ def build_app_prompt(facts: dict, question: str, categories: list, short: bool =
         "ANSWER: two parts only",
         "1. say_to_client: the first sentence answers the question itself (yes, no, when or what). Then only what they "
         "need: what will happen, when, and what to do. If they ask when, give the strongest period and, if there is one, "
-        f"a second. {'25 to 50' if short else '50 to 110'} words. {HIT if short else ''}Speak to them directly. No greeting, praise, general advice, astrology terms or "
-        "repetition. Give a remedy only if they ask for one: simple, low cost and safe.",
-        "2. planetary_reason: the one to three strongest placements, dasha periods or transits that cause this result, "
+        f"a second. {'25 to 50' if short else '50 to 110'} words. {HIT if short else ''}Speak to them directly. No greeting, praise, general advice or repetition, "
+        "and no planets, houses, dasha or other astrology terms unless the question asks about them. Give a remedy only if they ask for one: simple, low cost and safe.",
+        "2. planetary_reason (kept for our check, the person does not see it): the one to three strongest placements, dasha periods or transits that cause this result, "
         + ("in one short sentence." if short else "including one that goes against it if it matters. 1 to 3 short sentences."),
         "",
         "RULES",
@@ -151,7 +150,7 @@ def build_now_prompt(facts: dict, question: str, categories: list, short: bool =
         f"{'15 to 25' if short else '25 to 45'} words: {HIT if short else ''}what exactly went or goes "
         "wrong (for the last months also what went well), how the person notices it in daily life, since when or from when to "
         "when, and the reason behind it in plain words. If they ask about one matter, every point is about that matter.",
-        "3. planetary_reason: the placements, dasha periods or transits behind these points, in the same order. "
+        "3. planetary_reason (kept for our check, the person does not see it): the placements, dasha periods or transits behind these points, in the same order. "
         f"{'One short sentence' if short else '2 to 4 short sentences'}, with a time only if it is not in the points already.",
         "Speak to them directly. No greeting, praise, advice or repetition, and no astrology terms in the first two parts.",
         "",
@@ -212,10 +211,10 @@ def parse_app_answer(raw: str, facts: dict, categories: list) -> tuple:
         lines.append(f"{number}. {point['area'].rstrip(':')}: {point['what']}")
     if warnings:
         logger.warning("ask now desk answer has a year that is not from the facts")
-    label = REASON_LABEL.get(data.get("language"), REASON_LABEL["en"])
     category = data.get("concern_category")
     main = "\n\n".join(lines)
-    text = f"{main}\n\n**{label}:** {parts['planetary_reason']}\n\n{DISCLAIMER}"
+    # planetary_reason only makes the AI name its ground: a normal user gets the plain answer (owner's rule, 31-12-2026).
+    text = f"{main}\n\n{DISCLAIMER}"
     # Two planets can change on the same day; the filled-in dates must not read "05-12-2026 and 05-12-2026".
     text = _SAME_DATE.sub(r"\1", text)
     if data.get("language") == "hinglish":

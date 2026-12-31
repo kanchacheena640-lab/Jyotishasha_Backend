@@ -494,6 +494,16 @@ class AskTests(unittest.TestCase):
         self.assertIn("[future]", self.ai_calls[0])
         self.assertEqual(self.ask_and_wait(headers)["remaining"], 0)
 
+    def test_a_fixed_free_question_is_free_also_with_a_pack(self):
+        headers = self.login()
+        self.add_pack(headers, 2)
+        self.answers(GOOD)
+        question = "What's on my mind right now?"
+        self.assertIn(question, service.FIXED_QUESTIONS)
+        out = self.ask_and_wait(headers, question=question)
+        self.assertEqual((out["source"], out["remaining"], out["free_available"]), ("free", 2, False))
+        self.assertEqual(self.ask_and_wait(headers, question=question)["remaining"], 1)  # the free one is used
+
     def test_pack_failure_costs_nothing(self):
         headers = self.login()
         self.add_pack(headers)
@@ -572,7 +582,7 @@ class PastFactsTests(unittest.TestCase):
         now = next(a for a in facts["dasha"]["antardashas"] if a["state"] == "current")["id"]
         rows = [{"area": "काम", "what": f"{{{now}.start}} से काम अटक रहा है।"}, {"area": "मन:", "what": "नींद टूटती है।"}]
         text = asknow_desk.result(ai("काम सबसे बड़ी परेशानी है।", points=rows), facts, ["Other"], True)["answer"]
-        self.assertRegex(text, r"है।\n\n1\. काम: \d\d-\d\d-\d{4} से काम अटक रहा है।\n\n2\. मन: नींद टूटती है।\n\n\*\*")
+        self.assertRegex(text, r"है।\n\n1\. काम: \d\d-\d\d-\d{4} से काम अटक रहा है।\n\n2\. मन: नींद टूटती है।\n\nThis answer")
         with self.assertRaises(ValueError):
             asknow_desk.result(ai("ठीक", points=[{"area": "काम", "what": f"{{{now}.end}} तक"}]), facts, ["Other"], True)
 

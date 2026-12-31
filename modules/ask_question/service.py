@@ -32,6 +32,13 @@ logger = logging.getLogger("ask_question")
 FIRST_TRY_SECONDS = 100
 TOTAL_SECONDS = 165  # below STALE_PENDING, so a slow answer is never started twice
 MAX_RUNNING = 12
+# The fixed free questions of the app and the website, word for word (AskNowFreeChallenge, lib/askChallenge.ts).
+FIXED_QUESTIONS = frozenset((
+    "मुझे अभी क्या परेशानी आ रही है?", "What's troubling me right now?",
+    "मेरे पिछले 2 महीने कैसे गए?", "How have my last 2 months been?",
+    "मेरी ज़िंदगी का सबसे मुश्किल समय कब था?", "When was the hardest time of my life?",
+    "मेरे मन में अभी क्या चल रहा है?", "What's on my mind right now?",
+))
 FREE_SOURCES = ("free", "retry")  # both tell only about life until today
 
 
@@ -63,11 +70,13 @@ def _running(**filters) -> int:
 
 def start(user_id: int, request_id: str, birth: dict, question: str, channel: str, retry: bool = False, history: list = ()) -> str:
     """"running", or "done" if this very question was already answered. The earned question goes first (it has a last date),
-    then the pack, then the free one."""
+    then the pack, then the free one. A fixed free question never takes a paid one while the free answer is unused."""
     existing = AskNowRequest.query.filter_by(user_id=user_id, request_id=request_id).first()
     if existing is None:
         now = status(user_id)
         source = "reward" if now["reward"] else "pack" if now["remaining"] > 0 else "free"
+        if question in FIXED_QUESTIONS and now["free_available"]:
+            source = "free"
         if retry:  # asked for by name, so it never takes a paid question instead
             if channel != "app" or not now["free_retry"]:
                 raise AskError("payment_required", 402)

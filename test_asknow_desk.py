@@ -65,7 +65,7 @@ class DeskEngineTests(unittest.TestCase):
         client = FakeClient(reply())
         out = ask(client)
         self.assertIn(f"Naukri {dmy(NEXT['start'])} ke baad", out["answer"])
-        self.assertIn("**Grahon ka karan:** Dashmesh", out["answer"])
+        self.assertNotIn("Dashmesh", out["answer"])  # the planets behind it are not for the user
         self.assertTrue(out["answer"].endswith(asknow_desk.DISCLAIMER))  # the app translates exactly this line
         self.assertEqual(out["concern_category"], "Job & Career")
         self.assertEqual(client.options, {"timeout": 20, "max_retries": 0})
@@ -86,10 +86,10 @@ class DeskEngineTests(unittest.TestCase):
     def test_unknown_category_and_language(self):
         text, category = asknow_desk.parse_app_answer(reply(concern_category="X", language="fr"), FACTS, CATEGORIES)
         self.assertIsNone(category)
-        self.assertIn(asknow_desk.REASON_LABEL["en"], text)
+        self.assertTrue(text.endswith(asknow_desk.DISCLAIMER))
 
     def test_roman_answer_has_no_devanagari_ordinal(self):
-        text, _ = asknow_desk.parse_app_answer(reply(planetary_reason="Guru ka 11वें bhav se sahyog"), FACTS, CATEGORIES)
+        text, _ = asknow_desk.parse_app_answer(reply(say_to_client="Guru ka 11वें bhav se sahyog"), FACTS, CATEGORIES)
         self.assertIn("11ve bhav", text)
 
     def test_language_of_the_answer(self):
