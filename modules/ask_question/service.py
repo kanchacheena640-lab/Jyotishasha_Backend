@@ -139,15 +139,26 @@ def _generate(birth: dict, question: str, past_only: bool, short: bool = False, 
     else:
         prompt = asknow_desk.build_app_prompt(facts, question, categories, short, history)
     raw, _ = desk._complete(prompt, FIRST_TRY_SECONDS)
+    out = None
     try:
-        return asknow_desk.result(raw, facts, categories, past_only)
+        out = asknow_desk.result(raw, facts, categories, past_only)
+        if asknow_desk.wrong_script(question, out["answer"]):
+            raise ValueError("answer is not in the script of the question")
+        return out
     except ValueError as exc:
         left = TOTAL_SECONDS - (time.monotonic() - started)
         if left < 30:
+            if out:  # only the script is wrong: better than no answer
+                return out
             raise
         logger.warning("ask question: second try (%s)", exc)
-        raw, _ = desk._complete(prompt, left)
-        return asknow_desk.result(raw, facts, categories, past_only)
+        try:
+            raw, _ = desk._complete(prompt, left)
+            return asknow_desk.result(raw, facts, categories, past_only)
+        except Exception:
+            if out:
+                return out
+            raise
 
 
 def _count_and_store(user_id: int, request_id: str, source: str, channel: str, payload: dict, birth: dict) -> None:

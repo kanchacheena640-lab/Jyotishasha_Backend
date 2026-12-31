@@ -527,6 +527,16 @@ class AskTests(unittest.TestCase):
         self.assertEqual((out["source"], out["free_available"], out["intro"]), ("free", False, False))
         self.assertNotIn("[future]", self.ai_calls[0])
 
+    def test_roman_question_gets_a_roman_answer(self):
+        headers = self.login()
+        self.add_pack(headers, 3)
+        self.answers(ai("काम रुका हुआ है।"), ai("Kaam ruka hua hai."))
+        self.assertIn("Kaam ruka", self.ask_and_wait(headers)["answer"])
+        # Twice in the wrong letters, or no second answer: still an answer.
+        self.ai_calls.clear()
+        self.answers(ai("काम रुका हुआ है।"), RuntimeError("down"))
+        self.assertIn("काम रुका", self.ask_and_wait(headers)["answer"])
+
     def test_pack_failure_costs_nothing(self):
         headers = self.login()
         self.add_pack(headers)
