@@ -59,6 +59,15 @@ def crisis(country) -> dict:
             "why": HELP.get(str(country or "").upper(), HELP_ELSEWHERE)}
 
 
+def health() -> dict:
+    """An illness is never read from a chart, and such a question is not counted."""
+    return {"kind": "health",
+            "answer": "A chart can't tell you anything about an illness, and guessing here wouldn't be fair to you. "
+                      "A doctor or nurse can give you a real answer, so please ask one soon. This question wasn't "
+                      "counted, so you can still ask about something else.",
+            "why": "Health questions belong with a medical professional, never with a birth chart."}
+
+
 def chips(on: date) -> list:
     first = on.toordinal() * 4 % len(CHIPS)
     return [CHIPS[(first + i) % len(CHIPS)] for i in range(4)]
@@ -99,8 +108,9 @@ def facts(person: dict, on: date) -> str:
     for w in sorted(near, key=lambda w: w["from"]):
         state = "over" if w["to"] < on else "still to come" if w["from"] > on else "going on now"
         feel = {"together": "strong", "easy": "helpful", "tense": "testing"}[w["mood"]]
-        lines_ = f"{times.month_part(w['from'])} to {times.month_part(w['to'])}" if \
-            times.month_part(w["from"]) != times.month_part(w["to"]) else times.month_part(w["from"])
+        begins, ends = times.month_part(w["from"]), times.month_part(w["to"])
+        # A time that is going on is told from today: "easier from November" reads oddly in January.
+        lines_ = f"now until {ends}" if state == "going on now" else begins if begins == ends else f"{begins} to {ends}"
         out.append(f"{lines_}: {w['planet']} {w['type']} natal {w['point']} ({feel}; {state})")
     if len(near) == 0:
         out.append("none")
@@ -128,12 +138,14 @@ HOW TO ANSWER
 - Last sentence: one small thing to try.
 - 70 to 120 words. No greeting, no headings, no lists, no em dashes.
 - Never say something bad will happen. Never use fate, doom, curse, death, illness, or percentages.
-- Health, law, pregnancy or money decisions: do not advise. Say in one sentence that this needs a professional, then speak
+- If the question asks about an illness, a symptom, a diagnosis, a medicine or a pregnancy, set "kind" to "health" and
+  leave the rest empty. Being tired of work, stressed or sad is not an illness: answer those.
+- Law or money decisions: do not advise. Say in one sentence that this needs a professional, then speak
   only about the reader's own mood or strengths in it.
 - Do not read another person's mind or claim to know what they do or feel.
 - If the reader seems to be in danger, or thinks about dying or hurting themselves or others, set "kind" to "help".
 
-Return only JSON: {{"kind": "answer" or "help", "answer": "...", "why": "one plain sentence naming the placement or time
+Return only JSON: {{"kind": "answer" or "help" or "health", "answer": "...", "why": "one plain sentence naming the placement or time
 from the facts that the answer rests on"}}"""
 
 
@@ -145,6 +157,8 @@ def parse(raw: str, fact_text: str, on: date, country) -> dict:
     data = json.loads(raw)
     if data.get("kind") == "help":
         return crisis(country)
+    if data.get("kind") == "health":
+        return health()
     answer, why = (str(data.get(k) or "").replace("—", ",").replace(" ,", ",").strip() for k in ("answer", "why"))
     if not 80 <= len(answer) <= 1500 or not 10 <= len(why) <= 400:
         raise ValueError("answer has a wrong length")
@@ -244,7 +258,7 @@ def _run(app, row_id: int, person, question, on, country) -> None:
             if row is None:  # "Delete my data" in the meantime
                 return
             wallet = db.session.get(ZodoryWallet, row.wallet_id, with_for_update=True, populate_existing=True)
-            if out["kind"] == "help":
+            if out["kind"] != "answer":
                 row.source = "none"  # nothing is counted
             elif row.source == "free":
                 wallet.free_day = on

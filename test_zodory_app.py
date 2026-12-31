@@ -186,6 +186,12 @@ class ZodoryAppTests(unittest.TestCase):
         for fine in ("How do I end my contract well?", "Why does my ex hurt me?", "Is my work dying down?"):
             self.assertIsNone(prashna._CRISIS.search(fine), fine)
 
+    def test_an_illness_is_never_read_from_a_chart_and_costs_nothing(self):
+        code = self.new()
+        got = self.ask(code, "Do I have cancer?", raw=json.dumps({"kind": "health"}))[1]
+        self.assertEqual((got["kind"], got["source"], "doctor" in got["answer"]), ("health", "none", True))
+        self.assertIsNone(ZodoryWallet.query.one().free_day)
+
     def test_free_limit_of_the_day_never_blocks_a_paid_one(self):
         code = self.new()
         with mock.patch.dict(os.environ, {"ZODORY_FREE_DAILY_LIMIT": "0"}):
@@ -204,7 +210,8 @@ class ZodoryAppTests(unittest.TestCase):
     def test_facts_hold_only_what_is_known(self):
         full, short = prashna.facts(lat(ME), TODAY), prashna.facts(lat(YOU), TODAY)
         self.assertIn("Rising sign", full)
-        self.assertIn("going on now", full + "going on now")
+        for line in full.split("TIMES")[1].splitlines():
+            self.assertEqual("going on now" in line, line.startswith("now until "), line)
         self.assertIn("no Rising sign and no houses", short)
         self.assertNotIn(", house ", short.split("THIS YEAR")[0])
         self.assertNotIn(ME["dob"], prashna.prompt("x?", full, TODAY))
