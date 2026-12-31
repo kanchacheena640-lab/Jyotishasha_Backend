@@ -123,6 +123,13 @@ class DeskEngineTests(unittest.TestCase):
         self.assertEqual(len({tuple(v) for v in lists.values()}), 4)
         self.assertEqual(asknow_desk.matter_times(asknow_desk.facts_for(BIRTH, "Mann kyu nahi lagta")), [])
 
+    def test_planet_names_fit_the_language(self):
+        for language, said, shown in (("hi", "काम में Shukra का सहारा है", "काम में शुक्र का सहारा है"),
+                                      ("en", "Budh rules your work while Shani presses", "Mercury rules your work while Saturn presses"),
+                                      ("hinglish", "Venus ka sahara hai, guruvar ko", "Shukra ka sahara hai, guruvar ko")):
+            text, _ = asknow_desk.parse_app_answer(reply(say_to_client=said, language=language), FACTS, CATEGORIES)
+            self.assertIn(shown, text)
+
     def test_old_app_versions_get_the_quick_prompt(self):
         client = FakeClient(reply())
         ask(client)
