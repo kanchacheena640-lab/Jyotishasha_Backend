@@ -20,7 +20,6 @@ logger = logging.getLogger("chat_engine")
 DISCLAIMER = "This answer is for astrological guidance only."
 HIT = ("Every sentence must hit: name the exact matter and how it shows in their day, so that they feel it is about them. "
        "Cut everything else. ")
-REASON_LABEL = {"hi": "ग्रहों का कारण", "hinglish": "Grahon ka karan", "en": "Why the planets say so"}
 
 
 def enabled() -> bool:
@@ -55,6 +54,19 @@ def _chat_so_far(history: list) -> list:
     ]
 
 
+_ENGLISH = set("the is are am was were will would can could should do does did have has when what why how who which where my i you your with from of and for any".split())
+_ROMAN_HINDI = set("hai hain hoga hogi honge ho hu hun hoon kab kya kyu kyun kyon kaise kaisa kaisi kaun kahan mera meri mere mujhe mai mein ka ki ke ko se kar karu karun karna milega milegi rahega rahegi raha rahi shaadi shadi naukri paisa nahi nahin aur ya tak abhi kitna kitne kitni jaldi sahi apna apni".split())
+
+
+def language_rule(question: str) -> str:
+    """The code says it where it is plain: the AI once answered an English question in Roman-letter Hindi."""
+    words = set(re.findall(r"[a-z]+", question.lower()))
+    if not re.search(r"[\u0900-\u097F]", question) and words & _ENGLISH and not words & _ROMAN_HINDI:
+        return "The question is in English: write every part in simple spoken English, not in Hindi, and set language to en."
+    return ("Write every part in the language and script of the question, in simple spoken words. Hindi typed in Roman letters gets an "
+            "answer in Roman letters only, numbers included (11ve ghar, never 11वें).")
+
+
 def build_app_prompt(facts: dict, question: str, categories: list, short: bool = False, history: list = ()) -> str:
     """short: for the app, where one screen must be enough. history: earlier questions of the open chat."""
     return "\n".join([
@@ -67,9 +79,9 @@ def build_app_prompt(facts: dict, question: str, categories: list, short: bool =
         "ANSWER: two parts only",
         "1. say_to_client: the first sentence answers the question itself (yes, no, when or what). Then only what they "
         "need: what will happen, when, and what to do. If they ask when, give the strongest period and, if there is one, "
-        f"a second. {'25 to 50' if short else '50 to 110'} words. {HIT if short else ''}Speak to them directly. No greeting, praise, general advice, astrology terms or "
-        "repetition. Give a remedy only if they ask for one: simple, low cost and safe.",
-        "2. planetary_reason: the one to three strongest placements, dasha periods or transits that cause this result, "
+        f"a second. {'25 to 50' if short else '50 to 110'} words. {HIT if short else ''}Speak to them directly. No greeting, praise, general advice or repetition, "
+        "and no planets, houses, dasha or other astrology terms unless the question asks about them. Give a remedy only if they ask for one: simple, low cost and safe.",
+        "2. planetary_reason (kept for our check, the person does not see it): the one to three strongest placements, dasha periods or transits that cause this result, "
         + ("in one short sentence." if short else "including one that goes against it if it matters. 1 to 3 short sentences."),
         "",
         "RULES",
@@ -89,8 +101,7 @@ def build_app_prompt(facts: dict, question: str, categories: list, short: bool =
         *_chat_so_far(history),
         f"QUESTION: {question}",
         "",
-        "Write both parts in the language and script of the question, in simple spoken words. Hindi typed in Roman "
-        "letters gets an answer in Roman letters.",
+        language_rule(question),
         "concern_category is the problem behind the question, never the hoped-for outcome (a question about a patch-up is "
         f"about the breakup). Copy exactly one of: {', '.join(categories)}.",
         "Return one JSON object with exactly these keys:",
@@ -139,7 +150,7 @@ def build_now_prompt(facts: dict, question: str, categories: list, short: bool =
         f"{'15 to 25' if short else '25 to 45'} words: {HIT if short else ''}what exactly went or goes "
         "wrong (for the last months also what went well), how the person notices it in daily life, since when or from when to "
         "when, and the reason behind it in plain words. If they ask about one matter, every point is about that matter.",
-        "3. planetary_reason: the placements, dasha periods or transits behind these points, in the same order. "
+        "3. planetary_reason (kept for our check, the person does not see it): the placements, dasha periods or transits behind these points, in the same order. "
         f"{'One short sentence' if short else '2 to 4 short sentences'}, with a time only if it is not in the points already.",
         "Speak to them directly. No greeting, praise, advice or repetition, and no astrology terms in the first two parts.",
         "",
@@ -167,8 +178,7 @@ def build_now_prompt(facts: dict, question: str, categories: list, short: bool =
         "",
         f"QUESTION: {question}",
         "",
-        "Write every part in the language and script of the question, in simple spoken words. Hindi typed in Roman "
-        "letters gets an answer in Roman letters.",
+        language_rule(question),
         "concern_category is the problem behind the question. Copy exactly one of: " + ", ".join(categories) + ".",
         "Return one JSON object with exactly these keys:",
         '{"say_to_client": "part 1", "points": [{"area": "short name", "what": "part 2"}], '
@@ -185,6 +195,10 @@ def check_past(raw: str, facts: dict) -> None:
             raise ValueError("past answer points to the future")
 
 
+_ORDINAL = re.compile(r"(\d+)\s*(वें|वे|वां|वाँ|वीं)")
+_ROMAN_ORDINAL = {"वें": "ve", "वे": "ve", "वां": "va", "वाँ": "va", "वीं": "vi"}
+
+
 def parse_app_answer(raw: str, facts: dict, categories: list) -> tuple:
     """(answer text, category or None). Raises ValueError if the answer is unusable."""
     parts = _checked(raw, facts, ("say_to_client", "planetary_reason"))
@@ -197,12 +211,14 @@ def parse_app_answer(raw: str, facts: dict, categories: list) -> tuple:
         lines.append(f"{number}. {point['area'].rstrip(':')}: {point['what']}")
     if warnings:
         logger.warning("ask now desk answer has a year that is not from the facts")
-    label = REASON_LABEL.get(data.get("language"), REASON_LABEL["en"])
     category = data.get("concern_category")
     main = "\n\n".join(lines)
-    text = f"{main}\n\n**{label}:** {parts['planetary_reason']}\n\n{DISCLAIMER}"
+    # planetary_reason only makes the AI name its ground: a normal user gets the plain answer (owner's rule, 31-12-2026).
+    text = f"{main}\n\n{DISCLAIMER}"
     # Two planets can change on the same day; the filled-in dates must not read "05-12-2026 and 05-12-2026".
     text = _SAME_DATE.sub(r"\1", text)
+    if data.get("language") == "hinglish":
+        text = _ORDINAL.sub(lambda m: m[1] + _ROMAN_ORDINAL[m[2]], text)
     return text, category if category in categories else None
 
 
