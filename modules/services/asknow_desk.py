@@ -12,7 +12,7 @@ import os
 import re
 
 from modules.consult_desk.facts import build_facts, known_periods
-from modules.consult_desk.prompt import SAFETY, _birth_time_rules, _checked, _date_rule, _method, facts_text
+from modules.consult_desk.prompt import PERIOD_ID, SAFETY, _birth_time_rules, _checked, _date_rule, _method, facts_text
 from modules.consult_desk.topics import detect_topic
 
 logger = logging.getLogger("chat_engine")
@@ -24,9 +24,13 @@ HIT = ("Every sentence must hit: name the exact matter and how it shows in their
 # "Because of Saturn" is what everybody writes, so the cause is a condition of this one chart.
 CAUSE = ("The cause is one short clause about this person's own chart in plain words: the house of the matter named by what it "
          "stands for (the house of relationships, of work, of money), its ruling planet or the planet sitting in it, and what "
-         "presses on it now. Never a bare 'because of Saturn' or 'Shani ke karan': that is true of everyone. No house numbers, "
+         "presses on it now. Name one planet, two at most, as people say it in the language of the answer (Shukra, Guru, Budh, "
+         "Shani in Hindi, not Venus or Jupiter). Never write D9, varga, lagna, transit or dasha. Never a bare 'because of Saturn' or 'Shani ke karan': that is true of everyone. No house numbers, "
          "degrees, aspects, yoga names or other terms unless the question asks about them. It must be the same cause as in "
          "planetary_reason. ")
+TALK = ("Talk as a wise elder of the family talks on the phone: short sentences, everyday words, and a scene from daily life in "
+        "place of an abstract word (in Hindi not kshamata, pravritti, vartaman, sampark, bikhrav; in English not outflow, "
+        "obligations, retention). ")
 UNTOLD = [
     "WHAT MAKES THEM THINK 'HOW DID THEY KNOW?' (find it before you write)",
     "Only something true in this chart that they did not tell you. For the matter of the question find:",
@@ -86,8 +90,11 @@ def language_rule(question: str) -> str:
             "answer in Roman letters only, numbers included (11ve ghar, never 11वें).")
 
 
-def build_app_prompt(facts: dict, question: str, categories: list, short: bool = False, history: list = ()) -> str:
-    """short: for the app, where one screen must be enough. history: earlier questions of the open chat."""
+def build_app_prompt(facts: dict, question: str, categories: list, short: bool = False, history: list = (),
+                     deep: bool = True) -> str:
+    """short: for the app, where one screen must be enough. history: earlier questions of the open chat.
+
+    deep=False: old app versions wait only 20 seconds for the answer, so the AI gets less to think through."""
     return "\n".join([
         "You are a senior Vedic (Parashari) astrologer. A person has asked you one question in an app and reads your "
         "answer on a phone.",
@@ -97,14 +104,14 @@ def build_app_prompt(facts: dict, question: str, categories: list, short: bool =
         *(["4. The question names no clear matter. First decide which one it is about, then judge that matter's own houses."]
           if facts["topic"] == "present" else []),
         "",
-        *UNTOLD,
+        *(UNTOLD if deep else []),
         "ANSWER: two parts only",
         "1. say_to_client, in flowing sentences without headings: the first sentence answers the question itself (yes, no, "
-        "when, what or why). Then, in the order that reads best: since when it has been so and how it shows in their life, the "
+        "when, what or why; a why question starts with what is behind it, not with a date). Then, in the order that reads best: since when it has been so and how it shows in their life, the "
         "cause, until when this phase can last, and what changes after it. If they ask when, give the strongest period first "
-        "and, if there is one, a second; then since when and why it has been held up. At most three times in all, each one "
+        "and, if there is one, a second; then since when and why it has been held up. Two times are enough, three at most, each one "
         "useful. Speak of signs and tendencies ('there are signs of', 'can last until'), never as fixed fate. "
-        f"{CAUSE}{'45 to 75' if short else '60 to 110'} words. {HIT if short else ''}Speak to them directly. No greeting, praise, general advice or repetition. "
+        f"{CAUSE}{TALK}{'45 to 75' if short else '60 to 110'} words. {HIT if short else ''}Speak to them directly. No greeting, praise, general advice or repetition. "
         "Give a remedy only if they ask for one: simple, low cost and safe.",
         "2. planetary_reason (kept for our check, the person does not see it): the one to three strongest placements, dasha periods or transits that cause this result, "
         + ("in one short sentence." if short else "including one that goes against it if it matters. 1 to 3 short sentences."),
@@ -178,7 +185,7 @@ def build_now_prompt(facts: dict, question: str, categories: list, short: bool =
         "when, and the reason behind it in plain words. If they ask about one matter, every point is about that matter.",
         "3. planetary_reason (kept for our check, the person does not see it): the placements, dasha periods or transits behind these points, in the same order. "
         f"{'One short sentence' if short else '2 to 4 short sentences'}, with a time only if it is not in the points already.",
-        "Speak to them directly. No greeting, praise, advice or repetition, and no astrology terms in the first two parts except that one cause.",
+        TALK + "Speak to them directly. No greeting, praise, advice or repetition, and no astrology terms in the first two parts except that one cause.",
         "",
         "RULES",
         *SAFETY,
@@ -216,7 +223,8 @@ def build_now_prompt(facts: dict, question: str, categories: list, short: bool =
 def check_past(raw: str, facts: dict) -> None:
     """Raises ValueError if a free answer points to a time after today."""
     periods = known_periods(facts)
-    for name, edge in re.findall(r"\{\s*([APT]\d+)\.(start|end)\s*\}", raw):
+    for m in PERIOD_ID.finditer(raw):
+        name, edge = m[1] or m[3], m[2] or m[4]
         if name in periods and periods[name][edge] > facts["today"]:
             raise ValueError("past answer points to the future")
 
@@ -235,6 +243,8 @@ def parse_app_answer(raw: str, facts: dict, categories: list) -> tuple:
         point = _checked(json.dumps(row), facts, ("area", "what"))
         warnings = warnings or point["warnings"]
         lines.append(f"{number}. {point['area'].rstrip(':')}: {point['what']}")
+    if any(name in known_periods(facts) for name in re.findall(r"\b[APT]\d+\b", " ".join(lines))):
+        raise ValueError("AI wrote a period id to the person")
     if warnings:
         logger.warning("ask now desk answer has a year that is not from the facts")
     category = data.get("concern_category")
@@ -270,10 +280,13 @@ def answer(client, model: str, birth: dict, question: str, categories: list, pas
            short: bool = False) -> dict:
     """client already carries its timeout. Same keys as chat_engine() returns."""
     facts = facts_for(birth, question, past_only)
-    build = build_now_prompt if past_only else build_app_prompt
+    if past_only:
+        prompt = build_now_prompt(facts, question, categories, short)
+    else:
+        prompt = build_app_prompt(facts, question, categories, short, deep=short)
     response = client.chat.completions.create(
         model=model,
-        messages=[{"role": "user", "content": build(facts, question, categories, short)}],
+        messages=[{"role": "user", "content": prompt}],
         response_format={"type": "json_object"},
     )
     return result(response.choices[0].message.content or "", facts, categories, past_only)

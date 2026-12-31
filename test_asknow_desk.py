@@ -98,6 +98,20 @@ class DeskEngineTests(unittest.TestCase):
         self.assertEqual(facts["topic"], "present")
         self.assertIn("names no clear matter", asknow_desk.build_app_prompt(facts, "Mann kyu nahi lagta", CATEGORIES, True))
 
+    def test_no_period_id_reaches_the_person(self):
+        """31-12-2026: an answer read "Yeh A7.start se bani"."""
+        text, _ = asknow_desk.parse_app_answer(reply(say_to_client=f"Yeh {NEXT['id']}.start se theek hoga."), FACTS, CATEGORIES)
+        self.assertIn(f"Yeh {dmy(NEXT['start'])} se theek", text)
+        with self.assertRaises(ValueError):
+            asknow_desk.parse_app_answer(reply(say_to_client=f"Yeh {NEXT['id']} me theek hoga."), FACTS, CATEGORIES)
+        with self.assertRaises(ValueError):
+            asknow_desk.check_past(reply(say_to_client=f"{NEXT['id']}.end tak"), FACTS)
+
+    def test_old_app_versions_get_the_quick_prompt(self):
+        client = FakeClient(reply())
+        ask(client)
+        self.assertNotIn(asknow_desk.UNTOLD[0], client.calls[0]["messages"][-1]["content"])
+
     def test_unusable_answers_and_errors_raise(self):
         """Raising is what gives the question back to the user."""
         for client in (FakeClient("not json"), FakeClient(reply(say_to_client="")), FakeClient(reply(say_to_client="{A999.end}")),
