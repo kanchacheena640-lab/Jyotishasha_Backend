@@ -367,7 +367,7 @@ class AskTests(unittest.TestCase):
             self.ask_and_wait(who)
         free, paid, web_free, web_paid = self.ai_calls
         self.assertIn("15 to 25 words", free)
-        self.assertIn("25 to 50 words", paid)
+        self.assertIn("35 to 65 words", paid)
         self.assertIn("25 to 45 words", web_free)
         self.assertIn("50 to 110 words", web_paid)
 
