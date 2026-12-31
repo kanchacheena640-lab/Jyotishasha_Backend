@@ -112,7 +112,7 @@ class Western(unittest.TestCase):
         self.assertEqual([x["signs"][0] for x in r["big_three"]], ["Leo", "Gemini", "Aquarius"])
         m = c.post("/api/zodory/match", json={"first": {"dob": "1990-01-01"}, "second": {"dob": "1991-01-01"}}).get_json()["match"]
         self.assertEqual(len(m["sides"]), 4)
-        self.assertIn("For fun", m["note"])
+        self.assertIn("for fun", m["note"])
         for bad in ([], {}, {"dob": "x"}, {"dob": "2999-01-01"}, {"dob": "1990-01-01", "tob": 5},
                     {"dob": "1990-01-01", "utc_offset": "x"}, {"dob": "1990-01-01", "latitude": "a", "longitude": 2}):
             self.assertEqual(c.post("/api/zodory/me", json=bad).status_code, 400, bad)

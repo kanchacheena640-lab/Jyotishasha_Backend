@@ -166,7 +166,7 @@ def ardhanarishvara(first, second):
     for side, found in result["sides"].items():
         band = "high" if found["score"] >= 72 else "middle" if found["score"] >= 50 else "low"
         out.append(_section(texts.SIDE[side], b["side"][f"{side}.{band}"], why=f"Your {texts.SIDE[side].lower()} score is "
-                            f"{found['score']} of 100. It is our own formula, for fun."))
+                            f"{found['score']} of 100."))
     links = sorted((a for s in result["sides"].values() for a in s["aspects"]), key=lambda a: a["orb"])
     seen = set()
     for a in links:
@@ -291,7 +291,7 @@ def build(product, person, partner=None, on=None, sample=False):
         sections = kama(person, on) if product == "kama_report" else samvatsara(person)
     name, meaning = NAMES[product]
     out = {"product": product, "name": name, "meaning": meaning, "sample": sample,
-           "note": "For entertainment and self-reflection. Not advice on health, law or money."}
+           "note": "For self-reflection and entertainment."}
     if sample:  # the reader's own first page, and the titles of the rest
         return {**out, "sections": sections[:1], "more": [s["title"] for s in sections[1:]]}
     return {**out, "sections": sections, "more": []}
