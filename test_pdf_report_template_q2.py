@@ -223,9 +223,9 @@ check("C: app-download always states the one locked action", "Download Jyotishas
 import re
 from app_config import JYOTISHASHA_PLAY_STORE_URL, JYOTISHASHA_APP_STORE_URL
 APP_BENEFITS = {
-    "en": ["Ask 1 Free Question Daily with Ask Now", "Get Personalized Transit Alerts &amp; Effects",
+    "en": ["Ask Your First Question Free with Ask Now", "Get Personalized Transit Alerts &amp; Effects",
            "Check your Daily Panchang Updates", "Read your Daily Horoscope", "Share Daily Spiritual Cards"],
-    "hi": ["Ask Now में हर दिन 1 सवाल Free पूछें", "पाएं Personalized Transit Alerts और उनके Effects",
+    "hi": ["Ask Now में अपना पहला सवाल Free पूछें", "पाएं Personalized Transit Alerts और उनके Effects",
            "देखें Daily Panchang Updates", "पढ़ें अपना Daily Horoscope", "शेयर करें Daily Spiritual Cards"],
 }
 for _lang, _benefits in APP_BENEFITS.items():

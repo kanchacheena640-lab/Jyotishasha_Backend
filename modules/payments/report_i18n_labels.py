@@ -96,8 +96,8 @@ LABELS = {
         "hi": "",
     },
     "app_download_benefit_1": {
-        "en": "Ask 1 Free Question Daily with Ask Now",
-        "hi": "Ask Now में हर दिन 1 सवाल Free पूछें",
+        "en": "Ask Your First Question Free with Ask Now",
+        "hi": "Ask Now में अपना पहला सवाल Free पूछें",
     },
     "app_download_benefit_2": {
         "en": "Get Personalized Transit Alerts & Effects",
