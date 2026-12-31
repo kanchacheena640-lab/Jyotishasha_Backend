@@ -80,13 +80,17 @@ def matter_times(facts: dict) -> list:
     rows = [(r, by_dasha(r["antardasha"])) for r in facts["dasha"]["antardashas"]]
     rows += [(r, by_dasha(r["pratyantar"])) for r in facts["dasha"]["pratyantars"]]
     rows += [(r, by_transit(r)) for r in facts["transits"]["stays"]]
-    since, until = [], []
+    since, until, best = [], [], None
     for r, why in rows:
         start, end = date.fromisoformat(r["start"]), date.fromisoformat(r["end"])
         if not why:
             continue
         if today - timedelta(days=RECENT_DAYS) <= start <= today:
             since.append(f"- {{{r['id']}.start}}: {why}")
+            # One "since when" for the same question each time: what touches the first house of the matter most directly, then the latest.
+            strength = (why.endswith(f"house {main[0]}"), "looks at" not in why, r["state"] == "current", r["start"])
+            if best is None or strength > best[0]:
+                best = (strength, r["id"])
         if today < start <= today + timedelta(days=AHEAD_DAYS):
             until.append(f"- {{{r['id']}.start}}: begins, {why}")
         if start <= today < end <= today + timedelta(days=AHEAD_DAYS):
@@ -94,6 +98,7 @@ def matter_times(facts: dict) -> list:
     if not since and not until:
         return []
     return ["TIMES THAT BELONG TO THIS MATTER (take the times of the answer from here whenever they agree with your judgement)",
+            *([f"Best since when: {{{best[1]}.start}}. Use this one unless the question speaks of another time."] if best else []),
             "Since when:", *(since or ["- nothing recent: say how it has been, without a date"]),
             "Until when, or from when it changes:", *(until or ["- nothing close: use the periods above"]), ""]
 
@@ -237,8 +242,16 @@ def language_rule(question: str) -> str:
     words = set(re.findall(r"[a-z]+", question.lower()))
     if not re.search(r"[\u0900-\u097F]", question) and words & _ENGLISH and not words & _ROMAN_HINDI:
         return "The question is in English: write every part in simple spoken English, not in Hindi, and set language to en."
-    return ("Write every part in the language and script of the question, in simple spoken words. Hindi typed in Roman letters gets an "
-            "answer in Roman letters only, numbers included (11ve ghar, never 11वें).")
+    if words and not re.search(r"[\u0900-\u097F]", question):
+        return ("The question is Hindi typed in Roman letters: write every part in simple spoken Hindi in Roman letters only, numbers "
+                "included (11ve, never 11वें), with not one Devanagari letter, and set language to hinglish.")
+    return "Write every part in the language and script of the question, in simple spoken words."
+
+
+def wrong_script(question: str, answer: str) -> bool:
+    """A question typed in Roman letters was answered in Devanagari (31-12-2026, the app's model)."""
+    return bool(re.search(r"[a-zA-Z]", question)) and not re.search(r"[\u0900-\u097F]", question) \
+        and bool(re.search(r"[\u0900-\u097F]", answer))
 
 
 def build_app_prompt(facts: dict, question: str, categories: list, short: bool = False, history: list = (),

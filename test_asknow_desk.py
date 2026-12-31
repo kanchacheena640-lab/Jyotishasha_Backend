@@ -115,7 +115,7 @@ class DeskEngineTests(unittest.TestCase):
             lists[q] = asknow_desk.matter_times(facts)
             known = known_periods(facts)
             today = facts["today"]
-            since = lists[q][2:lists[q].index("Until when, or from when it changes:")]
+            since = lists[q][1:lists[q].index("Until when, or from when it changes:")]
             for line in since:
                 for m in asknow_desk.PERIOD_ID.finditer(line):
                     self.assertLessEqual(known[m[1]][m[2]], today)
@@ -175,7 +175,11 @@ class DeskEngineTests(unittest.TestCase):
             self.assertIn("is in English", asknow_desk.language_rule(q))
             self.assertIn("is in English", asknow_desk.build_app_prompt(FACTS, q, CATEGORIES))
         for q in ("Meri love life kab theek hogi", "job kab milegi", "मेरी शादी कब होगी?", "Kab?", "do number ka paisa kab milega", "मेरा love is ठीक?"):
-            self.assertIn("language and script of the question", asknow_desk.language_rule(q))
+            roman = not any("\u0900" <= c <= "\u097f" for c in q)
+            self.assertIn("Roman letters only" if roman else "language and script of the question", asknow_desk.language_rule(q))
+        self.assertTrue(asknow_desk.wrong_script("Usse baat kyu nahi hoti?", "उससे बात"))
+        self.assertFalse(asknow_desk.wrong_script("उससे baat kyu nahi hoti?", "उससे बात"))
+        self.assertFalse(asknow_desk.wrong_script("Usse baat kyu nahi hoti?", "Usse baat"))
 
     def test_same_facts_on_many_threads(self):
         births = [{**BIRTH, "dob": f"19{70 + i}-0{1 + i % 9}-1{i % 9}", "tob": f"{i:02}:15"} for i in range(16)]
