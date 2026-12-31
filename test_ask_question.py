@@ -367,9 +367,9 @@ class AskTests(unittest.TestCase):
             self.ask_and_wait(who)
         free, paid, web_free, web_paid = self.ai_calls
         self.assertIn("15 to 25 words", free)
-        self.assertIn("35 to 65 words", paid)
+        self.assertIn("45 to 75 words", paid)
         self.assertIn("25 to 45 words", web_free)
-        self.assertIn("50 to 110 words", web_paid)
+        self.assertIn("60 to 110 words", web_paid)
 
     def test_an_unused_question_ends(self):
         headers = self.app_user()

@@ -37,6 +37,10 @@ _KEYWORDS = (
     ("money", r"money|paisa|paise|dhan\b|loan|karz|debt|wealth|income|invest|share market|पैसा|पैसे|धन|कर्ज|क़र्ज|आय"),
     ("health", r"health|disease|bimar|beemar|sehat|illness|surgery|operation|depress|स्वास्थ्य|सेहत|बीमार|रोग|ऑपरेशन"),
     ("parents", r"mother|father|parents|mata|pita\b|maa\b|papa\b|माता|पिता|माँ"),
+    # "Usse baat kyu nahi hoti?": somebody dear who is not named. Last, so that a named matter wins.
+    ("love", r"\b(?:us|un)(?:se|ko|ka|ki|ke|ne)\b|\b(?:wo|woh|vo|voh) (?:mujh|mere|wapas|vapas)|baat (?:\w+ )?(?:nahi|nahin|band)|"
+             r"(?:wapas|vapas|wapis) (?:aa|aye|laut)|naraa?z|ignor|\bblock|come back|\b(?:him|her|she)\b|\b(?:will|is|does|did) he\b|"
+             r"उससे|उनसे|उसने|उसको|वो मु|वह मु|बात (?:क्यों )?(?:नहीं|बंद)|वापस (?:आ|लौट)|नाराज"),
 )
 
 

@@ -31,7 +31,7 @@ HOURLY_ASKNOW_TESTS = 90
 def _desk_engine(model: str):
     return lambda birth, question, categories: asknow_desk.answer(
         chat_engine._get_client().with_options(timeout=service.AI_TIMEOUT_SECONDS, max_retries=0), model, birth, question,
-        categories)
+        categories, short=True)  # the wording the app gets
 
 
 ASKNOW_ENGINES = {
