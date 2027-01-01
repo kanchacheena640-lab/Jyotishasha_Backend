@@ -76,7 +76,7 @@ def chips(on: date) -> list:
 
 # The open challenge, free once: the reader gives no topic away, the chart has to find it.
 CHALLENGE = (
-    "What has been on my mind lately?", "What have the last two months been about for me?",
+    "What has been on my mind lately?", "What were my last two months about?",
     "What do people get wrong about me?", "What am I tired of carrying?",
 )
 FREE_PER_NETWORK = 20  # a day; new codes cost nothing, so this is what stops a script
