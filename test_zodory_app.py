@@ -396,6 +396,22 @@ class ZodoryAppTests(unittest.TestCase):
         self.assertEqual({len(three) for three in texts.TASK.values()}, {3})
         self.assertEqual(set(texts.TASK), set(SIGNS))
 
+    def test_teenagers_get_their_own_zodory(self):
+        def aged(years, days=0):
+            return {**ME, "dob": (date(TODAY.year - years, TODAY.month, min(TODAY.day, 28)) - timedelta(days=days)).isoformat()}
+        teen = self.call("me", aged(15))[1]
+        self.assertEqual(teen["reports"], ["samvatsara_2027"])
+        self.assertFalse(set(teen["chips"]) & set(prashna.GROWN_CHIPS))
+        for child in (aged(12), aged(5)):
+            self.assertEqual(self.call("me", child)[0], 400)
+            self.assertEqual(self.call("report", {"product": "samvatsara_2027", "person": child})[0], 400)
+        self.assertEqual(self.call("report", {"product": "kama_report", "person": aged(17)})[0], 400)
+        self.assertEqual(self.call("report", {"product": "kama_report", "person": aged(18, 3)})[0], 200)
+        self.assertEqual(self.call("match", {"first": aged(15), "second": aged(5)})[0], 200)  # a small sister is fine
+        facts = prashna.facts(lat(ME), TODAY)
+        self.assertIn("teenager", prashna.prompt("x?", facts, TODAY, False))
+        self.assertNotIn("teenager", prashna.prompt("x?", facts, TODAY))
+
 
 if __name__ == "__main__":
     unittest.main()

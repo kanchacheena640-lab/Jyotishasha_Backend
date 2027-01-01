@@ -11,7 +11,7 @@ from pathlib import Path
 
 from modules.zodory import chart as maths
 from modules.zodory import texts, times
-from modules.zodory.chart import ELEMENTS, SIGNS, WesternInputError, birth_chart, match, parse_date, season
+from modules.zodory.chart import ELEMENTS, SIGNS, WesternInputError, birth_chart, match, old_enough, parse_date, season
 
 FOLDER = Path(__file__).parent / "report_texts"
 MOODS = ("together", "easy", "tense")
@@ -20,6 +20,7 @@ ELEMENT_PAIRS = tuple("-".join(p) for p in combinations_with_replacement(ELEMENT
 LOVE_PLANETS = ("Moon", "Mars", "Jupiter", "Saturn", "Uranus", "Neptune", "Pluto")
 LINK_PAIRS = tuple(sorted({"-".join(sorted(p)) for side in maths.SIDES.values() for p in side}))
 YEAR = 2027
+FOR_ADULTS = ("kama_report", "ardhanarishvara_report")
 
 NAMES = {
     "kama_report": ("Kama", "Your love report"),
@@ -287,7 +288,8 @@ def build(product, person, partner=None, on=None, sample=False):
             raise WesternInputError("partner is required")
         sections = ardhanarishvara(person, partner)
     else:
-        parse_date(person.get("dob"))
+        if product in FOR_ADULTS and not old_enough(person, 18, on):
+            raise WesternInputError("This report is for people 18 and over.")
         sections = kama(person, on) if product == "kama_report" else samvatsara(person)
     name, meaning = NAMES[product]
     out = {"product": product, "name": name, "meaning": meaning, "sample": sample,
