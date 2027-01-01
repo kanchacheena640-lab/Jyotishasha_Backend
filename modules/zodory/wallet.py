@@ -8,7 +8,7 @@ import os
 import secrets
 import threading
 import time
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from flask import current_app
 from sqlalchemy.exc import IntegrityError
@@ -25,6 +25,7 @@ REPORTS = {"kama_report": 2, "samvatsara_2027": 2, "ardhanarishvara_report": 2}
 CONSUMABLE = {PACK, "ardhanarishvara_report"}  # can be bought again; the others belong to the Google account
 ALPHABET = "23456789ABCDEFGHJKMNPQRSTUVWXYZ"  # nothing that looks alike
 CODE_LENGTH = 16
+STREAK, FREEZE_EVERY = 7, 7
 VOIDED_EVERY = 6 * 3600
 _voided_checked = 0.0
 
@@ -65,10 +66,16 @@ def _owned(wallet_id: int, product: str | None = None):
     return query.filter_by(product=product) if product else query
 
 
+def _iso(day) -> str | None:
+    return day.isoformat() if day else None
+
+
 def view(wallet: ZodoryWallet) -> dict:
     return {
         "credits": wallet.credits,
-        "free_day": wallet.free_day.isoformat() if wallet.free_day else None,
+        "free_day": _iso(wallet.free_day),
+        "gift": wallet.gift or 0,
+        "streak": {"days": wallet.streak_days or 0, "last": _iso(wallet.streak_last), "freeze": _iso(wallet.freeze_day)},
         "reports": [{"id": p.id, "product": p.product, "used": bool(p.people)}
                     for p in _owned(wallet.id).order_by(ZodoryPurchase.id) if p.product in REPORTS],
     }
@@ -85,6 +92,10 @@ def restore(code, own_code=None) -> ZodoryWallet:
         if old is not None:
             wallet.credits += old.credits
             wallet.free_day = max((d for d in (wallet.free_day, old.free_day) if d), default=None)
+            wallet.gift = max(wallet.gift or 0, old.gift or 0)  # never more than one waits
+            if old.streak_last and (wallet.streak_last is None or (old.streak_last, old.streak_days)
+                                    > (wallet.streak_last, wallet.streak_days)):
+                wallet.streak_days, wallet.streak_last, wallet.freeze_day = old.streak_days, old.streak_last, old.freeze_day
             ZodoryPurchase.query.filter_by(wallet_id=old.id).update({"wallet_id": wallet.id})
             ZodoryQuestion.query.filter_by(wallet_id=old.id).update({"wallet_id": wallet.id})
             db.session.delete(old)
@@ -97,6 +108,28 @@ def delete(wallet: ZodoryWallet) -> None:
     ZodoryPurchase.query.filter_by(wallet_id=wallet.id).update({"wallet_id": None, "people": []})
     db.session.delete(wallet)
     db.session.commit()
+
+
+def mark_day(code, on) -> dict:
+    """The small thing of the day is done. Seven of them earn a question; one missed day a week is forgiven."""
+    wallet = find(code, lock=True)
+    last, earned = wallet.streak_last, False
+    if last is None or on > last:
+        missed = (on - last).days - 1 if last else None
+        if missed == 0:
+            wallet.streak_days += 1
+        elif missed == 1 and wallet.streak_days and (wallet.freeze_day is None or (on - wallet.freeze_day).days > FREEZE_EVERY):
+            wallet.streak_days += 1
+            wallet.freeze_day = on - timedelta(days=1)
+        else:
+            wallet.streak_days = 1
+        wallet.streak_last = on
+        if wallet.streak_days >= STREAK:
+            wallet.streak_days = 0
+            earned = not wallet.gift
+            wallet.gift = 1  # never more than one waits
+    db.session.commit()
+    return {"earned": earned, "wallet": view(wallet)}
 
 
 def _give(wallet: ZodoryWallet, token_hash: str, product: str, order_id=None) -> None:

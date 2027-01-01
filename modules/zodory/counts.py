@@ -7,7 +7,7 @@ from extensions import db
 from modules.zodory.models import ZodoryCount
 
 NAMES = {"start", "chart_ready", "match_done", "share_tap", "sample_open", "buy_tap", "bought", "question_sent",
-         "answer_read", "notify_on"}
+         "answer_read", "notify_on", "challenge_open", "streak_day", "streak_earned"}
 DETAILS = {"", "atman", "maitri", "today", "prashna_10", "kama_report", "samvatsara_2027", "ardhanarishvara_report"}
 
 

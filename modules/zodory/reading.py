@@ -98,6 +98,8 @@ def today(chart, on, utc_offset=0):
         "moon": {"sign": sign, "phase": moon_phase(apart),
                  "lit": round((1 - math.cos(math.radians(apart))) * 50), "growing": growing},
         "focus": focus,
+        # The Moon stays about two and a half days in a sign, so three tasks never repeat in a row.
+        "task": {"text": texts.TASK[sign][on.toordinal() % 3], "why": f"The Moon is in {sign} today."},
         "retrograde": [p for p in ("Mercury", "Venus", "Mars") if sky_maths.is_retrograde(jd, p)],
     }
 

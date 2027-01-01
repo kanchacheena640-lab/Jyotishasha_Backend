@@ -17,7 +17,7 @@ from app import app
 from extensions import db
 from modules.payments.google_play_models import GooglePlayVerificationStatus as S
 from modules.reviews import rate_limit
-from modules.zodory import prashna, reports, times, wallet
+from modules.zodory import prashna, reports, texts, times, wallet
 from modules.zodory.chart import SIGNS, birth_chart
 from modules.zodory.models import ZodoryCount, ZodoryPurchase, ZodoryQuestion, ZodoryWallet
 
@@ -151,16 +151,78 @@ class ZodoryAppTests(unittest.TestCase):
 
     # ---- Prashna
 
-    def test_one_free_a_day_then_the_pack(self):
+    def test_one_free_question_ever_then_the_pack(self):
         code = self.new()
         first = self.ask(code)[1]
         self.assertEqual((first["status"], first["source"], first["kind"]), ("done", "free", "answer"))
         self.assertEqual(self.ask(code)[1]["error"], "payment_required")
-        self.assertEqual(self.ask(code, day=TODAY - timedelta(days=1))[1]["error"], "payment_required")
+        self.assertEqual(self.ask(code, day=TODAY + timedelta(days=1))[1]["error"], "payment_required")
         self.buy(code, "prashna_10", "p")
         paid = self.ask(code)[1]
         self.assertEqual((paid["source"], paid["wallet"]["credits"]), ("pack", 9))
         self.assertEqual(self.ask(code, day=TODAY + timedelta(days=5))[0], 400)
+
+    def mark(self, code, *days):
+        """Done on these days, counted from the first."""
+        for d in days:
+            db.session.rollback()
+            out = wallet.mark_day(code, TODAY + timedelta(days=d))
+        return out["wallet"]["streak"]["days"], out["wallet"]["gift"], out["earned"]
+
+    def test_seven_days_earn_one_question(self):
+        code = self.new()
+        self.ask(code)
+        self.assertEqual(self.mark(code, 0, 0, 1, 2, 3, 4, 5), (6, 0, False))
+        self.assertEqual(self.mark(code, 6), (0, 1, True))
+        self.assertEqual(self.mark(code, 6), (0, 1, False))
+        self.assertEqual(self.mark(code, *range(7, 14)), (0, 1, False))  # never two waiting
+        self.buy(code, "prashna_10", "p")
+        got = self.ask(code)[1]  # the earned one goes before the paid ones
+        self.assertEqual((got["source"], got["wallet"]["gift"], got["wallet"]["credits"]), ("gift", 0, 10))
+        self.assertEqual(self.ask(code)[1]["source"], "pack")
+
+    def test_one_missed_day_a_week_is_forgiven(self):
+        self.assertEqual(self.mark(self.new(), 0, 1, 3, 4)[0], 4)
+        self.assertEqual(self.mark(self.new(), 0, 1, 3, 5)[0], 1)   # a second miss in the same week
+        self.assertEqual(self.mark(self.new(), 0, 1, 4)[0], 1)      # two days in a row
+        self.assertEqual(self.mark(self.new(), 0, 2, 3, 4, 5, 6, 7), (0, 1, True))
+        self.assertEqual(self.mark(self.new(), 0, 2, 3, 4, 5, 6, 7, 8, 10)[0], 2)  # the miss of day 1 is over a week ago
+
+    def test_streak_call_takes_only_today(self):
+        code = self.new()
+        status, body = self.call("streak", {"date": TODAY.isoformat()}, code)
+        self.assertEqual((status, body["wallet"]["streak"]["days"]), (200, 1))
+        self.assertEqual(self.call("streak", {"date": (TODAY + timedelta(days=3)).isoformat()}, code)[0], 400)
+        self.assertEqual(self.call("streak", {"date": TODAY.isoformat()})[0], 401)
+        self.assertEqual({r.name for r in ZodoryCount.query}, {"streak_day"})
+
+    def test_recovery_code_keeps_the_streak_and_gives_no_second_free_question(self):
+        old, new = self.new(), self.new()
+        self.ask(old)
+        self.mark(old, 0, 1, 2)
+        self.mark(new, 0)
+        got = self.call("wallet/restore", {"code": old}, new)[1]["wallet"]
+        self.assertEqual(got["streak"]["days"], 3)
+        self.assertEqual(self.ask(old)[1]["error"], "payment_required")
+
+    def test_couple_report_opens_again_on_a_new_phone(self):
+        old, new = self.new(), self.new()
+        body = {"product": "ardhanarishvara_report", "person": ME, "partner": YOU, "sample": False}
+        self.buy(old, "ardhanarishvara_report", "a")
+        first = self.call("report", body, old)[1]["report"]
+        mine = self.call("wallet/restore", {"code": old}, new)[1]["wallet"]["reports"]
+        self.assertEqual(mine, [{"id": first["purchase_id"], "product": "ardhanarishvara_report", "used": True}])
+        again = self.call("report", {**body, "purchase_id": mine[0]["id"]}, old)
+        self.assertEqual((again[0], again[1]["report"]["sections"]), (200, first["sections"]))
+
+    def test_the_challenge_gives_no_topic_away(self):
+        facts = prashna.facts(lat(ME), TODAY)
+        for q in prashna.CHALLENGE:
+            self.assertIn("open challenge", prashna.prompt(q, facts, TODAY))
+        self.assertNotIn("open challenge", prashna.prompt("What suits me?", facts, TODAY))
+        past = prashna.facts(lat(ME), TODAY, past_only=True).split("TIMES")[1]
+        self.assertNotIn("still to come", past)
+        self.assertNotIn("until", past)
 
     def test_same_request_is_not_counted_twice(self):
         code, rid = self.new(), uuid.uuid4().hex
@@ -192,6 +254,12 @@ class ZodoryAppTests(unittest.TestCase):
         self.assertEqual((got["kind"], got["source"], "doctor" in got["answer"]), ("health", "none", True))
         self.assertIsNone(ZodoryWallet.query.one().free_day)
 
+    def test_no_common_limit_but_a_network_has_one(self):
+        self.assertIsNone(prashna.free_daily_limit())
+        with mock.patch.object(prashna, "FREE_PER_NETWORK", 1), mock.patch.object(rate_limit, "reset_memory_for_tests"):
+            self.assertEqual(self.ask(self.new())[1]["source"], "free")
+            self.assertEqual(self.ask(self.new())[1]["error"], "free_limit_today")
+
     def test_free_limit_of_the_day_never_blocks_a_paid_one(self):
         code = self.new()
         with mock.patch.dict(os.environ, {"ZODORY_FREE_DAILY_LIMIT": "0"}):
@@ -204,7 +272,8 @@ class ZodoryAppTests(unittest.TestCase):
         self.ask(code, rid=rid)
         ZodoryQuestion.query.update({"created_at": datetime.utcnow() - timedelta(days=2)})
         db.session.commit()
-        self.ask(code, day=TODAY + timedelta(days=1))
+        self.buy(code, "prashna_10", "p")
+        self.ask(code)
         self.assertEqual(self.call(f"ask/{rid}", code=code, method="get")[1]["status"], "gone")
 
     def test_facts_hold_only_what_is_known(self):
@@ -322,6 +391,10 @@ class ZodoryAppTests(unittest.TestCase):
         body = self.call("me", ME)[1]
         self.assertEqual((len(body["week"]), len(set(body["chips"]))), (7, 4))
         self.assertEqual(body["reports"], reports.on_sale())
+        self.assertEqual(len(body["challenge"]), 4)
+        self.assertIn(body["today"]["task"]["text"], [x for three in texts.TASK.values() for x in three])
+        self.assertEqual({len(three) for three in texts.TASK.values()}, {3})
+        self.assertEqual(set(texts.TASK), set(SIGNS))
 
 
 if __name__ == "__main__":
