@@ -18,6 +18,7 @@ from services.notification_builder import (
     build_personalization_context,
 )
 from services.notification_engine import send_topic_notification
+from notifications import notification_prefs
 from notifications.notification_models import UserNotification, NotificationLog
 from services.event_adapters.festival_adapter import normalize_events
 from services.relative_day import get_relative_day, TOMORROW
@@ -340,6 +341,8 @@ def run_daily_event_job():
             print(f"❌ Personalization precompute failed: {str(e)} (per-user fallback)")
             personalization_context = None
 
+        saved_prefs = notification_prefs.load_all()
+
         while True:
             users = db.session.query(AppUser).limit(BATCH_SIZE).offset(offset).all()
             if not users:
@@ -351,6 +354,9 @@ def run_daily_event_job():
                         user,
                         normalized_events,   # ✔ DB events
                         context=personalization_context,
+                    )
+                    user_notifications = notification_prefs.wanted(
+                        user_notifications, saved_prefs.get(user.id), events_by_id,
                     )
 
                     seen_events = set()

@@ -5,7 +5,7 @@ from modules.auth.models import User
 from modules.models_user import AppUser
 from extensions import db
 from notifications.notification_models import UserNotification
-from notifications import campaign_bell_service
+from notifications import campaign_bell_service, notification_prefs
 from flask_jwt_extended import jwt_required, get_jwt_identity
 from datetime import datetime, timedelta
 
@@ -53,6 +53,22 @@ def get_unread_count():
     count = campaign_bell_service.unread_count(user_id)
 
     return jsonify({"unread_count": count})
+
+
+# ===============================
+# 1b. WHICH DAILY NOTIFICATIONS THE USER WANTS
+# ===============================
+@user_notification_bp.route("/prefs", methods=["POST"])
+@jwt_required()
+def save_prefs():
+    user_id = get_app_user_id()
+    if not user_id:
+        return jsonify({"error": "User not found"}), 404
+    values = notification_prefs.clean(request.get_json(silent=True))
+    if values is None:
+        return jsonify({"error": "Invalid preferences"}), 400
+    notification_prefs.save(user_id, values)
+    return jsonify({"ok": True})
 
 
 # ===============================
