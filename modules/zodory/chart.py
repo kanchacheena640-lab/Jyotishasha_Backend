@@ -200,6 +200,12 @@ def _crossings(body, target, start, end, step):
     return hits
 
 
+def old_enough(person, years, on):
+    """Has this {dob} had that birthday by the date `on`?"""
+    born = parse_date(person.get("dob"))
+    return _birthday(born, born.year + years) <= on
+
+
 def _birthday(dob, year):
     try:
         return dob.replace(year=year)
@@ -294,7 +300,7 @@ def match(first, second, on=None):
     """`first` and `second` are {dob, tob?, lat?, lon?}. The order of the two never changes a score.
     With anyone under 18 on the date `on`, attraction is left out: it is a match of friends."""
     on = on or date.today()
-    grown = all(_birthday(parse_date(p.get("dob")), parse_date(p.get("dob")).year + 18) <= on for p in (first, second))
+    grown = old_enough(first, 18, on) and old_enough(second, 18, on)
     charts = [birth_chart(p.get("dob"), p.get("tob"), p.get("lat"), p.get("lon")) for p in (first, second)]
     lons = [{k: v["longitude"] for k, v in c["planets"].items()
              if k != "North Node" and (k != "Moon" or c["time_known"])} for c in charts]

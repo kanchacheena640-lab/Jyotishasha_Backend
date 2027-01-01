@@ -11,12 +11,13 @@ from email_utils import send_text_email, smtp_settings
 from modules.reviews import rate_limit
 from modules.services.asknow_request_service import normalize_request_id
 from modules.zodory import counts, prashna, reading, reports, wallet
-from modules.zodory.chart import WesternInputError, birth_chart, match, parse_date, season
+from modules.zodory.chart import WesternInputError, birth_chart, match, old_enough, parse_date, season
 from routes.routes_app_version import admin_or_bridge_required
 
 logger = logging.getLogger("zodory")
 routes_zodory = Blueprint("routes_zodory", __name__, url_prefix="/api/zodory")
 PER_MINUTE = 40
+MIN_AGE = 13  # below that the law asks for a parent's consent (COPPA), and OpenAI takes no data
 
 
 def _person(raw):
@@ -35,6 +36,14 @@ def _person(raw):
         if isinstance(value, bool) or not isinstance(value, (int, float)) or not abs(value) <= limit:
             raise WesternInputError(f"{name} must be a number within {limit}")
         person[key] = float(value)
+    return person
+
+
+def _reader(raw, on):
+    """The one who uses the app, not somebody they match with."""
+    person = _person(raw)
+    if not old_enough(person, MIN_AGE, on):
+        raise WesternInputError(f"Zodory is for people {MIN_AGE} and over.")
     return person
 
 
@@ -71,7 +80,9 @@ def _answer(work):
 def me():
     """Everything the app's first pages show, in one call."""
     def work(body):
-        person, (on, offset) = _person(body), _day(body)
+        on, offset = _day(body)
+        person = _reader(body, on)
+        grown = old_enough(person, 18, on)
         chart = birth_chart(**person)
         life = season(on=on.isoformat(), **person)
         return {"chart": chart, "big_three": reading.big_three(chart), "year": reading.year(life),
@@ -79,7 +90,8 @@ def me():
                 "today": reading.today(chart, on, offset),
                 "week": [{"date": (on + timedelta(days=i)).isoformat(),
                           "title": reading.today(chart, on + timedelta(days=i), offset)["title"]} for i in range(1, 8)],
-                "chips": prashna.chips(on), "challenge": list(prashna.CHALLENGE), "reports": reports.on_sale()}
+                "chips": prashna.chips(on, grown), "challenge": list(prashna.CHALLENGE),
+                "reports": [r for r in reports.on_sale() if grown or r not in reports.FOR_ADULTS]}
     return _answer(work)
 
 
@@ -158,7 +170,8 @@ def ask():
         if not request_id:
             raise wallet.WalletError("request_id", 400)
         client = rate_limit.client_key(request.remote_addr, request.headers.get("X-Forwarded-For"))
-        return prashna.start(wallet.find(code), request_id, _person(body), question, _today(body), body.get("country"), client)
+        on = _today(body)
+        return prashna.start(wallet.find(code), request_id, _reader(body, on), question, on, body.get("country"), client)
     return _wallet_answer(work, "zodory-ask", 10)
 
 
@@ -205,7 +218,7 @@ def report():
         product = body.get("product")
         if product not in reports.NAMES:
             raise wallet.WalletError("unknown_product", 400)
-        person = _person(body.get("person"))
+        person = _reader(body.get("person"), date.today())
         partner = _person(body.get("partner")) if product == "ardhanarishvara_report" else None
         sample = body.get("sample") is not False
         owner = None if sample else wallet.find(code)

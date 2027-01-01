@@ -71,7 +71,7 @@ MOON_HOUSE = {
         ("Listen one minute longer.", "The real point comes after the small talk.")),
     4: (("Make home feel good.", "Cook, call family, change one corner."),
         ("Stay in without guilt.", "Your battery fills at home right now.")),
-    5: (("Do one thing just for fun.", "Flirt, draw, dance. It does not need a reason."),
+    5: (("Do one thing just for fun.", "Sing, draw, dance. It does not need a reason."),
         ("Keep it light.", "Not every feeling needs a decision today.")),
     6: (("Fix the small thing that bugs you.", "Ten minutes now saves a week of sighing."),
         ("Cross one thing off, then stop.", "Done is better than perfect today.")),
