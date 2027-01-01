@@ -215,6 +215,16 @@ CHAUGHADIYA_DAY = {
     "Friday":    ["Chal", "Labh", "Amrit", "Kaal", "Shubh", "Rog", "Udveg", "Chal"],
     "Saturday":  ["Kaal", "Shubh", "Rog", "Udveg", "Chal", "Labh", "Amrit", "Kaal"],
 }
+# The night runs in another order than the day; this is not the day's list moved by one.
+CHAUGHADIYA_NIGHT = {
+    "Sunday":    ["Shubh", "Amrit", "Chal", "Rog", "Kaal", "Labh", "Udveg", "Shubh"],
+    "Monday":    ["Chal", "Rog", "Kaal", "Labh", "Udveg", "Shubh", "Amrit", "Chal"],
+    "Tuesday":   ["Kaal", "Labh", "Udveg", "Shubh", "Amrit", "Chal", "Rog", "Kaal"],
+    "Wednesday": ["Udveg", "Shubh", "Amrit", "Chal", "Rog", "Kaal", "Labh", "Udveg"],
+    "Thursday":  ["Amrit", "Chal", "Rog", "Kaal", "Labh", "Udveg", "Shubh", "Amrit"],
+    "Friday":    ["Rog", "Kaal", "Labh", "Udveg", "Shubh", "Amrit", "Chal", "Rog"],
+    "Saturday":  ["Labh", "Udveg", "Shubh", "Amrit", "Chal", "Rog", "Kaal", "Labh"],
+}
 SHUBH_CHAUGHADIYA = {"Amrit", "Shubh", "Labh"}
 
 # --- Chaughadiya Hindi mapping ---
@@ -329,7 +339,7 @@ def _calculate_chaughadiya(date, sunrise, sunset, language="en", out_tz=None):
     # Night
     next_sunrise = sunrise + timedelta(days=1)
     night_slots = _divide_into_8(sunset, next_sunrise)
-    night_names = day_names[1:] + day_names[:1]
+    night_names = CHAUGHADIYA_NIGHT[weekday]
 
     def pack(slots, names):
         out = []
