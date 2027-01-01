@@ -42,16 +42,23 @@ MONTH = [
     ("September", "सितंबर"), ("October", "अक्टूबर"), ("November", "नवंबर"), ("December", "दिसंबर"),
 ]
 
-EVENT_BODY = {
-    "ekadashi": ("See the fasting rules and the parana time. Share it with your family.",
-                 "व्रत विधि और पारण का समय देखें। परिवार को भी बताएँ।"),
-    "pradosh": ("See Pradosh Kaal and the puja time. Share it with your family.",
-                "प्रदोष काल और पूजा का समय देखें। परिवार को भी बताएँ।"),
-    "kharmas": ("See the dates and which good works to avoid until it is over.",
-                "तारीख़ें देखें और जानें कि इस दौरान कौन से शुभ काम न करें।"),
-    None: ("See the timings, and share it with your family so that no one misses it.",
-           "समय देखें और परिवार को भी बताएँ, ताकि कोई भूले नहीं।"),
-}
+# The titles are a small fixed list (owner, 2027-01-02): the title says what kind of notice it is,
+# the body one short line of fact, without "tap to see". Add a kind here rather than writing a title of its own.
+ASTROLOGER_TITLE = ("Alert from Astrologer", "ज्योतिषी का अलर्ट")
+EVENT_TITLES = (
+    ("Ekadashi", ("Next Ekadashi", "अगली एकादशी")),
+    ("Pradosh", ("Next Pradosh", "अगला प्रदोष")),
+    ("Chaturthi", ("Next Chaturthi", "अगली चतुर्थी")),
+    ("Shivratri", ("Next Shivratri", "अगली शिवरात्रि")),
+    ("Amavasya", ("Next Amavasya", "अगली अमावस्या")),
+    ("Purnima", ("Next Purnima", "अगली पूर्णिमा")),
+    ("Kharmas", ("Kharmas", "खरमास")),
+    ("", ("Next Festival", "अगला पर्व")),
+)
+HOUSE = [
+    ("1st", "पहले"), ("2nd", "दूसरे"), ("3rd", "तीसरे"), ("4th", "चौथे"), ("5th", "पाँचवें"), ("6th", "छठे"),
+    ("7th", "सातवें"), ("8th", "आठवें"), ("9th", "नौवें"), ("10th", "दसवें"), ("11th", "ग्यारहवें"), ("12th", "बारहवें"),
+]
 
 
 def lang_of(user) -> str:
@@ -82,11 +89,21 @@ def event_name(name: str, lang: str) -> str:
     return "पर्व"
 
 
-def event_text(name: str, day: Optional[str], kind: Optional[str], lang: str) -> Text:
-    label = event_name(name, lang)
-    when = _pick(DAY[day], lang) if day in DAY else ""
-    title = f"{when} {label}" if lang == "hi" else f"{label} {when}"
-    return title.strip(), _pick(EVENT_BODY[kind], lang)
+def event_text(name: str, day: Optional[str], lang: str, on: Optional[date] = None) -> Text:
+    title = next(t for key, t in EVENT_TITLES if key in (name or ""))
+    when = ", ".join(x for x in (_pick(DAY[day], lang) if day in DAY else "", f"{on:%d-%m-%Y}" if on else "") if x)
+    body = " · ".join(x for x in (event_name(name, lang), when) if x)
+    return _pick(title, lang), body
+
+
+def transit_text(planet: str, house: int, lang: str) -> Text:
+    """Sent the evening before, so the planet moves tomorrow."""
+    place = _pick(HOUSE[house - 1], lang)
+    if lang == "hi":
+        body = f"{PLANET_HI.get(planet, planet)} कल आपके {place} भाव में आएगा"
+    else:
+        body = f"{planet} enters your {place} house tomorrow"
+    return _pick(ASTROLOGER_TITLE, lang), body
 
 
 def panchang_text(tithi: Optional[str], good: Optional[str], avoid: Optional[str], lang: str) -> Text:
@@ -101,14 +118,14 @@ def panchang_text(tithi: Optional[str], good: Optional[str], avoid: Optional[str
         good and (f"शुभ समय: {good}" if hi else f"Good time: {good}"),
         avoid and (f"राहु काल: {avoid}" if hi else f"Rahu Kaal: {avoid}"),
     ]
-    return ("🌅 आज का पंचांग" if hi else "🌅 Today's Panchang"), "\n".join(x for x in lines if x)
+    return ("आज का पंचांग" if hi else "Today's Panchang"), "\n".join(x for x in lines if x)
 
 
 def panchak_text(day: Optional[str], lang: str) -> Text:
     when = _pick(DAY.get(day, DAY[TODAY]), lang)
     if lang == "hi":
-        return f"{when} से पंचक", "पंचक में निर्माण, लकड़ी जुटाना और दक्षिण की यात्रा टालें।"
-    return f"Panchak starts {when.lower()}", "Put off building work, collecting wood and travel to the south."
+        return "पंचक", f"{when} से शुरू · निर्माण, लकड़ी जुटाना और दक्षिण की यात्रा टालें"
+    return "Panchak", f"Starts {when.lower()} · Put off building work, collecting wood and travel to the south"
 
 
 def _phase(maha: str, antar: str, lang: str) -> str:
@@ -120,15 +137,15 @@ def _phase(maha: str, antar: str, lang: str) -> str:
 def dasha_soon_text(maha: str, antar: str, start: date, lang: str) -> Text:
     phase, day = _phase(maha, antar, lang), start.strftime("%d-%m-%Y")
     if lang == "hi":
-        return "5 दिन में आपका नया दौर", f"{phase} {day} से शुरू होगी। देखिए क्या बदलेगा।"
-    return "Your new phase starts in 5 days", f"{phase} starts on {day}. See what will change."
+        return "आपकी दशा", f"{phase} · {day} से शुरू"
+    return "Your Dasha", f"{phase} · Starts on {day}"
 
 
 def dasha_started_text(maha: str, antar: str, lang: str) -> Text:
     phase = _phase(maha, antar, lang)
     if lang == "hi":
-        return "आज से आपका नया दौर", f"{phase} शुरू हुई है। देखिए क्या बदला।"
-    return "A new phase of your life begins today", f"{phase} has started. See what changed."
+        return "आपकी दशा", f"{phase} · आज से शुरू"
+    return "Your Dasha", f"{phase} · Starts today"
 
 
 def month_text(day: date, lang: str) -> Text:

@@ -35,12 +35,6 @@ _HOUSE_ORDINALS = [
     "7th", "8th", "9th", "10th", "11th", "12th",
 ]
 
-_HOUSE_LABEL_HI = [
-    "प्रथम भाव", "द्वितीय भाव", "तृतीय भाव", "चतुर्थ भाव",
-    "पंचम भाव", "षष्ठ भाव", "सप्तम भाव", "अष्टम भाव",
-    "नवम भाव", "दशम भाव", "एकादश भाव", "द्वादश भाव",
-]
-
 _PLANET_HI = {
     "Sun": "सूर्य", "Moon": "चंद्र", "Mars": "मंगल", "Mercury": "बुध",
     "Jupiter": "बृहस्पति", "Venus": "शुक्र", "Saturn": "शनि",
@@ -84,15 +78,7 @@ def build_transit_content(planet: str, house: int, lang: str):
     get_user_notifications() below) -- this function does no further
     fallback/guessing, matching every other content builder in this file.
     """
-    if lang == "hi":
-        planet_label = _PLANET_HI.get(planet, planet)
-        house_label = _HOUSE_LABEL_HI[house - 1]
-        title = f"{planet_label} कल आपके {house_label} में प्रवेश करेगा"
-        body = f"यह गोचर आपके {house_label} को प्रभावित करेगा। पूरी जानकारी के लिए टैप करें।"
-    else:
-        house_label = f"{_HOUSE_ORDINALS[house - 1]} House"
-        title = f"{planet} Transit Tomorrow: {house_label}"
-        body = f"{planet} moves into your {house_label} tomorrow. Tap to see what this means for you."
+    title, body = push_texts.transit_text(planet, house, lang)
 
     return {
         "title": title,
@@ -124,7 +110,7 @@ def build_event_content(event, lang="en"):
 
     name_lower = (event_name or "").lower()
     screen = next((k for k in _SCREENS if k in name_lower), None)
-    title, body = push_texts.event_text(event_name, get_relative_day(event_date), screen, lang)
+    title, body = push_texts.event_text(event_name, get_relative_day(event_date), lang, event_date)
 
     return {
         "title": title,
@@ -302,20 +288,11 @@ def get_user_notifications(user, events, *, context=None):
         if event_id in seen:
             continue
 
-        # 🔒 Selection layer: morning may only select TODAY's vrat/festival;
-        # evening may only select a TOMORROW reminder for one. This is a
-        # selection decision (should this AstroEvent become a notification
-        # right now), not content -- build_event_content() stays a pure
-        # AstroEvent -> title/body/payload function with no knowledge of
-        # slot or runtime context.
-        relative_day = get_relative_day(getattr(event, "date", None))
-        slot = os.getenv("NOTIFICATION_SLOT", "").strip().lower()
-
-        if slot == "morning" and relative_day != TODAY:
+        # One push per vrat/festival, the evening before ("Next Ekadashi"); none on the day itself
+        # (owner, 2027-01-02). A selection decision, so it stays out of build_event_content().
+        if os.getenv("NOTIFICATION_SLOT", "").strip().lower() != "evening":
             continue
-        if slot == "evening" and relative_day != TOMORROW:
-            continue
-        if slot not in ("morning", "evening"):
+        if get_relative_day(getattr(event, "date", None)) != TOMORROW:
             continue
 
         content = build_event_content(event, lang)
@@ -381,6 +358,9 @@ def get_user_notifications(user, events, *, context=None):
             continue
 
         for u in transit_map.get(event_id, []):
+            # The Moon changes sign every two to three days: noise, not an alert.
+            if u["planet"] == "Moon":
+                continue
             try:
                 event_id_str = f"transit_{event_id}_{u['planet']}_{u['house']}"
 
@@ -517,9 +497,10 @@ def get_user_notifications(user, events, *, context=None):
             if event_type != "panchak" or not event_id or not event_date:
                 continue
 
-            # As for vrats: today's in the morning, tomorrow's in the evening.
-            due = TOMORROW if os.getenv("NOTIFICATION_SLOT", "").strip().lower() == "evening" else TODAY
-            if get_relative_day(event_date) != due:
+            # As for vrats: once, the evening before.
+            if os.getenv("NOTIFICATION_SLOT", "").strip().lower() != "evening":
+                continue
+            if get_relative_day(event_date) != TOMORROW:
                 continue
 
             # 🔥 Only notify on the FIRST day of this Panchak window.

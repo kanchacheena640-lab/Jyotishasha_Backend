@@ -158,7 +158,7 @@ def main():
         print("\n=== N3 Test 11/12/13: bilingual content + verified Planet-in-House URL ===")
         # ==============================================================
         en_content = build_transit_content("Jupiter", 10, "en")
-        check("EN title mentions planet and house (Jupiter, 10th)", "Jupiter" in en_content["title"] and "10th" in en_content["title"])
+        check("EN: fixed title, body names planet and house", en_content["title"] == "Alert from Astrologer" and "Jupiter" in en_content["body"] and "10th" in en_content["body"])
         check(
             "EN url matches the verified website slug formula "
             "(jyotishasha-frontend/lib/planetInHouse/jupiter/skeleton.ts: "
@@ -167,8 +167,8 @@ def main():
         )
 
         hi_content = build_transit_content("Jupiter", 10, "hi")
-        check("HI title uses the website's own Hindi planet name (बृहस्पति), not a re-translation", "बृहस्पति" in hi_content["title"])
-        check("HI title uses the website's own Hindi house label (दशम भाव)", "दशम भाव" in hi_content["title"])
+        check("HI: fixed title, everyday planet name (गुरु)", hi_content["title"] == "ज्योतिषी का अलर्ट" and "गुरु" in hi_content["body"])
+        check("HI body names the house in everyday words", "दसवें भाव" in hi_content["body"])
         check(
             "HI url uses the /hi prefix, same slug",
             hi_content["url"] == "https://www.jyotishasha.com/hi/planet-in-house/jupiter-in-10th-house",
@@ -285,19 +285,19 @@ def main():
         # ==============================================================
         print("\n=== N3 Test 16: EVENT/PANCHANG/PANCHAK sections unaffected by the TRANSIT rewrite ===")
         # ==============================================================
-        vrat_event = AstroEvent(name="N3-TEST-Ekadashi", type="vrat", date=today_ist)
-        panchak_event = AstroEvent(name="N3-TEST-Panchak", type="panchak", date=today_ist)
+        vrat_event = AstroEvent(name="N3-TEST-Ekadashi", type="vrat", date=today_ist + timedelta(days=1))
+        panchak_event = AstroEvent(name="N3-TEST-Panchak", type="panchak", date=today_ist + timedelta(days=1))
         db.session.add_all([vrat_event, panchak_event])
         db.session.commit()
 
-        os.environ["NOTIFICATION_SLOT"] = "morning"
+        os.environ["NOTIFICATION_SLOT"] = "evening"
         try:
             mixed = get_user_notifications(user_a, [vrat_event, panchak_event, ev_today])
         finally:
             os.environ.pop("NOTIFICATION_SLOT", None)
         types_produced = {n["data"]["type"] for n in mixed}
         check(
-            "EVENT (vrat) section still fires on a Today morning event, unaffected by the TRANSIT rewrite",
+            "EVENT (vrat) section still fires the evening before, unaffected by the TRANSIT rewrite",
             "event" in types_produced,
         )
         check(
