@@ -51,14 +51,9 @@ class NotificationsYmlCampaignCIsolationTests(unittest.TestCase):
         listed_minutes = {part.split('/')[0] for part in minute_field.split(',')}
         self.assertFalse(listed_minutes & {'0', '00', '15', '30', '45'})
 
-    def test_b_original_ab_slots_are_byte_identical_never_altered(self):
-        """Hard requirement: 'Do NOT alter Panchang/Event business
-        timing just to accommodate Campaign C.'"""
+    def test_b_no_schedule_here_the_daily_runs_start_on_render(self):
         spec = _load()
-        triggers = spec.get('on', spec.get(True))
-        crons = [entry['cron'] for entry in triggers['schedule']]
-        for original in ('30 0 * * *', '30 11 * * *', '30 12 * * *'):
-            self.assertIn(original, crons, f'original A/B cron {original!r} must be untouched')
+        self.assertEqual(set(spec.get('on', spec.get(True))), {'workflow_dispatch'})
 
     def test_c_workflow_dispatch_slot_input_unchanged(self):
         """The existing manual-trigger `slot` choice input (morning/

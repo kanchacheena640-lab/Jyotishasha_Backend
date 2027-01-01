@@ -68,8 +68,10 @@ any execution is claimed -- GitHub Actions surfaces this as a failed run.
 """
 import argparse
 import os
+import subprocess
 import sys
 import time
+from datetime import datetime, timezone
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -252,8 +254,30 @@ def run(args):
     return 0
 
 
+def run_due_daily_notifications(now=None):
+    """This cron also starts the daily notification runs (scripts/run_notifications.py). A process of
+    their own and no gate shared with campaigns: neither can stop or change the other. Returns its exit code."""
+    from scripts.run_notifications import slot_at_tick
+
+    slot = slot_at_tick(now or datetime.now(timezone.utc))
+    if not slot:
+        return 0
+    print(f'[worker] Daily notifications: starting {slot}.', flush=True)
+    script = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'run_notifications.py')
+    try:
+        code = subprocess.run([sys.executable, script, slot], timeout=12 * 60).returncode
+    except (subprocess.TimeoutExpired, OSError) as exc:
+        print(f'[worker] Daily notifications: {type(exc).__name__}.', file=sys.stderr)
+        code = 1
+    print(f'[worker] Daily notifications: {slot} ended with code {code}.', flush=True)
+    return code
+
+
 def main():
-    sys.exit(run(parse_args()))
+    args = parse_args()
+    # Not on --execution-id: that mode resumes one campaign by hand.
+    daily = 0 if args.execution_id else run_due_daily_notifications()
+    sys.exit(run(args) or daily)
 
 
 if __name__ == '__main__':

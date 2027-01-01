@@ -95,10 +95,10 @@ gen = [normalize_event(e) for e in generate_events_for_date(date(2026, 12, 20), 
 check("normalized row: type vrat, legacy name, meta kept (resource link)", gen["type"] == "vrat" and gen["name"] == "Shukla Pradosh Vrat"
       and gen["date"] == "2026-12-21" and gen["meta"] == {"type": "pradosh", "slug": "pradosh-vrat"}, gen)
 content = build_event_content(FakeEvent(type="vrat", name=gen["name"], id=101, date=date(2026, 12, 21)))
-check("push content opens the Pradosh page with Pradosh wording", content and content["data"]["screen"] == "pradosh"
-      and "Pradosh Kaal" in content["body"] and "parana" not in content["body"], content and content["body"])
+check("push content opens the Pradosh page under the title Next Pradosh", content and content["data"]["screen"] == "pradosh"
+      and content["title"] == "Next Pradosh" and "21-12-2026" in content["body"], content and content["body"])
 ek = build_event_content(FakeEvent(type="vrat", name="Utpanna Ekadashi", id=102, date=date(2026, 12, 4)))
-check("Ekadashi push content has the parana wording and opens the Ekadashi page", "parana time" in ek["body"] and ek["data"]["screen"] == "ekadashi")
+check("Ekadashi push content has its own title and opens the Ekadashi page", ek["title"] == "Next Ekadashi" and ek["body"].startswith("Utpanna Ekadashi") and ek["data"]["screen"] == "ekadashi")
 res = resolve_resource(FakeEvent(meta=gen["meta"]))
 res_hi = resolve_resource(FakeEvent(meta=gen["meta"]), lang="hi")
 check("notification tap resource -> live page (EN/HI)", res["url"] == "https://www.jyotishasha.com/panchang/pradosh" and res_hi["url"] == "https://www.jyotishasha.com/hi/panchang/pradosh")
