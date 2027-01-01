@@ -10,7 +10,11 @@ class ZodoryWallet(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     code_hash = db.Column(db.String(64), nullable=False, unique=True)
     credits = db.Column(db.Integer, nullable=False, default=0)
-    free_day = db.Column(db.Date, nullable=True)  # the reader's own date of the last free question
+    free_day = db.Column(db.Date, nullable=True)  # the reader's own date of the one free (challenge) question
+    gift = db.Column(db.Integer, nullable=False, default=0, server_default="0")  # 1: a question earned by a full streak
+    streak_days = db.Column(db.Integer, nullable=False, default=0, server_default="0")
+    streak_last = db.Column(db.Date, nullable=True)
+    freeze_day = db.Column(db.Date, nullable=True)  # the last missed day that was forgiven
     created_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
 
 

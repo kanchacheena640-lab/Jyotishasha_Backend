@@ -47,6 +47,13 @@ def _day(body):
     return on, offset
 
 
+def _today(body):
+    on, _ = _day(body)
+    if abs((on - date.today()).days) > 1:
+        raise WesternInputError("date is not today")
+    return on
+
+
 def _answer(work):
     key = rate_limit.client_key(request.remote_addr, request.headers.get("X-Forwarded-For"))
     if not rate_limit.allow("zodory", key, PER_MINUTE, 60):
@@ -72,7 +79,7 @@ def me():
                 "today": reading.today(chart, on, offset),
                 "week": [{"date": (on + timedelta(days=i)).isoformat(),
                           "title": reading.today(chart, on + timedelta(days=i), offset)["title"]} for i in range(1, 8)],
-                "chips": prashna.chips(on), "reports": reports.on_sale()}
+                "chips": prashna.chips(on), "challenge": list(prashna.CHALLENGE), "reports": reports.on_sale()}
     return _answer(work)
 
 
@@ -150,10 +157,8 @@ def ask():
         request_id = normalize_request_id(body.get("request_id"))
         if not request_id:
             raise wallet.WalletError("request_id", 400)
-        on, _ = _day(body)
-        if abs((on - date.today()).days) > 1:
-            raise WesternInputError("date is not today")
-        return prashna.start(wallet.find(code), request_id, _person(body), question, on, body.get("country"))
+        client = rate_limit.client_key(request.remote_addr, request.headers.get("X-Forwarded-For"))
+        return prashna.start(wallet.find(code), request_id, _person(body), question, _today(body), body.get("country"), client)
     return _wallet_answer(work, "zodory-ask", 10)
 
 
@@ -163,6 +168,16 @@ def ask_read(request_id):
         row = wallet.find(code)
         return {**prashna.read(row, request_id), "wallet": wallet.view(row)}
     return _wallet_answer(work, "zodory-poll", 120)
+
+
+@routes_zodory.post("/streak")
+def streak():
+    """The small thing of the day is done."""
+    def work(body, code):
+        out = wallet.mark_day(code, _today(body))
+        counts.add("streak_earned" if out["earned"] else "streak_day")
+        return out
+    return _wallet_answer(work, "zodory-streak", 10)
 
 
 @routes_zodory.post("/flag")

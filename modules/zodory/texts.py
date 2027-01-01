@@ -146,3 +146,32 @@ SYNASTRY = {
     "conjunction": "sit side by side", "trine": "get along with ease", "sextile": "help each other",
     "square": "rub against each other", "opposition": "pull from opposite ends",
 }
+
+
+# The small thing of the day, by the sign of the Moon. Two minutes at most, free, safe for anybody.
+TASK = {
+    "Aries": ("Start the thing you keep putting off. Two minutes is enough.", "Say one thing straight that you would usually soften.",
+              "Move your body for the length of one song."),
+    "Taurus": ("Eat one thing slowly, without your phone.", "Put one corner of your room back in order.",
+               "Go outside and notice one thing you can smell."),
+    "Gemini": ("Text someone a question you really want the answer to.", "Learn one new word and use it today.",
+               "Tell someone the funniest part of your day."),
+    "Cancer": ("Call or text someone who feels like home.", "Make your bed or your couch a little softer tonight.",
+               "Look at one old photo and smile at it."),
+    "Leo": ("Give someone a compliment out loud.", "Wear one thing you love, for no reason.",
+            "Write down one thing you did well this week."),
+    "Virgo": ("Finish one tiny task you have been stepping around.", "Clear ten old photos or emails.",
+              "Write down the one thing that matters most tomorrow."),
+    "Libra": ("Send a thank-you you still owe someone.", "Make one thing near you look nicer.",
+              "Ask someone for their side, and just listen."),
+    "Scorpio": ("Write one honest sentence that nobody else will read.", "Say no to one small thing you do not want.",
+                "Ask someone you trust how they really are."),
+    "Sagittarius": ("Take a street you never take.", "Look up one place you want to see.",
+                    "Say yes to something small and new."),
+    "Capricorn": ("Do the dull thing first, then enjoy the rest.", "Write down one goal in seven words.",
+                  "Put your phone away ten minutes before sleep."),
+    "Aquarius": ("Ask a friend what they are excited about.", "Do one everyday thing in a different order.",
+                 "Share an idea you have been keeping to yourself."),
+    "Pisces": ("Listen to one song with your eyes closed.", "Write down a dream, or a daydream.",
+               "Do something kind and tell nobody."),
+}
