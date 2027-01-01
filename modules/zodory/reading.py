@@ -138,5 +138,5 @@ def match_reading(result):
         "score": result["score"],
         "sides": [{"key": k, "label": texts.SIDE[k], "score": v} for k, v in scores.items()],
         "signs": result["signs"], "time_known": result["time_known"],
-        "note": "For fun. The score is our own formula, not a measured chance.",
+        "note": "A Zodory score, for fun.",
     }
