@@ -265,7 +265,9 @@ def run_due_daily_notifications(now=None):
     print(f'[worker] Daily notifications: starting {slot}.', flush=True)
     script = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'run_notifications.py')
     try:
-        code = subprocess.run([sys.executable, script, slot], timeout=12 * 60).returncode
+        # On GitHub a run took 20 to 25 minutes; a run cut short leaves people without their message.
+        # The limit only stops a hung run from blocking campaigns for good.
+        code = subprocess.run([sys.executable, script, slot], timeout=50 * 60).returncode
     except (subprocess.TimeoutExpired, OSError) as exc:
         print(f'[worker] Daily notifications: {type(exc).__name__}.', file=sys.stderr)
         code = 1

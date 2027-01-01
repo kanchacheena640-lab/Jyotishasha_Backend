@@ -28,6 +28,7 @@ from flask import Blueprint, jsonify, request
 from flask_jwt_extended import verify_jwt_in_request, get_jwt_identity
 
 from routes.routes_app_version import admin_or_bridge_required
+from services import push_report
 from notifications.campaign_service import (
     CampaignError,
     list_campaigns,
@@ -41,7 +42,7 @@ from notifications.campaign_schedule_service import schedule_campaign, reschedul
 from notifications.campaign_history_service import (
     list_history, get_campaign_execution_detail, list_deliveries, list_attempts,
 )
-from datetime import datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 
 routes_admin_notifications = Blueprint("routes_admin_notifications", __name__)
 
@@ -297,3 +298,18 @@ def admin_notification_delivery_attempts(delivery_id):
     except CampaignError as exc:
         return _campaign_error_response(exc)
     return jsonify(result), 200
+
+
+@routes_admin_notifications.route("/admin/api/daily-push", methods=["GET"])
+@admin_or_bridge_required
+def admin_daily_push_report():
+    """What the automatic daily pushes did, by day and message. ?from=&to= as YYYY-MM-DD, days in India."""
+    today = datetime.now(push_report.IST).date()
+    try:
+        last = date.fromisoformat(request.args.get("to") or today.isoformat())
+        first = date.fromisoformat(request.args.get("from") or (last - timedelta(days=6)).isoformat())
+    except ValueError:
+        return jsonify({"error": "bad_dates"}), 400
+    if not 0 <= (last - first).days <= 92:
+        return jsonify({"error": "bad_dates"}), 400
+    return jsonify({"from": first.isoformat(), "to": last.isoformat(), **push_report.report(first, last)}), 200
