@@ -68,6 +68,7 @@ from routes.routes_website_analytics import routes_website_analytics
 from routes.routes_lal_kitab import routes_lal_kitab
 from routes.routes_lal_kitab_tracker import routes_lal_kitab_tracker
 from routes.routes_zodory import routes_zodory
+from routes.routes_astrologer import routes_astrologer
 
 
 
@@ -186,6 +187,7 @@ app.register_blueprint(routes_website_analytics)
 app.register_blueprint(routes_lal_kitab)
 app.register_blueprint(routes_lal_kitab_tracker)
 app.register_blueprint(routes_zodory)
+app.register_blueprint(routes_astrologer)
 
 
 @app.before_request
