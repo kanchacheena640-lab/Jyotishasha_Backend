@@ -7,12 +7,17 @@ Input is only the mother's birth date, time and place. For the next 90 days we:
      - the Moon is NOT in a Gand Mool nakshatra (for the baby),
      - the mother's Tara bal is not Vipat/Pratyari/Vadha,
      - the mother's Chandra bal is not 4th/8th/12th,
-3. rate the baby's lagna at each kept moment (lagna lord placement, Jupiter, malefics in lagna, Moon).
+3. rate the baby's lagna at each kept moment (lagna lord placement, Jupiter, malefics in lagna, Moon)
+   and note the raj yogas in the baby's chart (delivery_date_yogas).
+
+If the parents choose the delivery month, the 90 days are taken around that month and the top 5 come
+from it first; the nearest good dates outside it only fill the gap.
 
 Every fact in the report is computed here; no AI text is involved.
 """
 from __future__ import annotations
 
+import re
 from datetime import date, datetime, timedelta
 from typing import Callable, List, Optional
 
@@ -22,12 +27,17 @@ from modules.payments.baby_kundali_evidence import (
     sign_index, tara_bal,
 )
 
+from modules.payments.delivery_date_yogas import rajyogas
+
 PRODUCT_SLUG = "baby_delivery_date_report"
 WINDOW_DAYS = 90
 STEP_MIN = 10
 SITE_GOOD_SCORE = 4          # same cut-off the website month pages use
 TOP_DATES = 5
 TOP_MIN_GAP_DAYS = 4
+MONTH_LEAD_DAYS = 30         # days checked before a chosen delivery month
+MAX_MONTHS_AHEAD = 9
+RAJYOG_BONUS = 1             # only orders good windows and dates; never makes a rejected one good
 STRICT_AVOID_TITHIS = {4, 8, 9, 14}   # + Amavasya (30); Purnima (15) stays neutral as on the website
 
 TARA_NAMES = {1: ("Janma", "जन्म"), 2: ("Sampat", "सम्पत"), 3: ("Vipat", "विपत"), 4: ("Kshema", "क्षेम"),
@@ -42,6 +52,51 @@ MALEFICS = ("Saturn", "Mars", "Rahu", "Ketu")
 
 class DeliveryDateEvidenceError(Exception):
     pass
+
+
+def _tomorrow_ist() -> date:
+    return (datetime.utcnow() + timedelta(hours=5, minutes=30)).date() + timedelta(days=1)
+
+
+def parse_delivery_month(value, today: Optional[date] = None) -> Optional[str]:
+    """"YYYY-MM" from this month up to MAX_MONTHS_AHEAD, None when not chosen; ValueError otherwise."""
+    if value is None or value == "":
+        return None
+    if not isinstance(value, str) or not re.fullmatch(r"20\d{2}-(0[1-9]|1[0-2])", value):
+        raise ValueError("delivery_month must be YYYY-MM.")
+    today = today or _tomorrow_ist() - timedelta(days=1)
+    ahead = (int(value[:4]) - today.year) * 12 + int(value[5:]) - today.month
+    if not 0 <= ahead <= MAX_MONTHS_AHEAD:
+        raise ValueError(f"delivery_month must be from this month to {MAX_MONTHS_AHEAD} months ahead.")
+    return value
+
+
+def _top_for_month(out_days: List[dict], month: str) -> List[dict]:
+    """Up to TOP_DATES dates: the chosen month's best days (spread out first), then its okay days,
+    then the nearest best days outside it."""
+    top: List[dict] = []
+
+    def spread(x):
+        d = date.fromisoformat(x["date"])
+        return all(abs((d - date.fromisoformat(t["date"])).days) >= TOP_MIN_GAP_DAYS for t in top)
+
+    inside = [x for x in out_days if x["date"][:7] == month]
+    for status in ("best", "ok"):
+        pool = sorted([x for x in inside if x["status"] == status], key=lambda x: -x["total"])
+        for strict in (True, False):
+            for x in pool:
+                if len(top) < TOP_DATES and x not in top and (not strict or spread(x)):
+                    top.append(x)
+    first = date.fromisoformat(f"{month}-01")
+    last = (first + timedelta(days=31)).replace(day=1) - timedelta(days=1)
+
+    def distance(x):
+        d = date.fromisoformat(x["date"])
+        return (first - d).days if d < first else (d - last).days
+
+    near = [x for x in out_days if x["status"] == "best" and x["date"][:7] != month]
+    top += sorted(near, key=lambda x: (distance(x), -x["total"]))[:TOP_DATES - len(top)]
+    return sorted(top, key=lambda x: x["date"])
 
 
 def _planets(positions) -> dict:
@@ -132,7 +187,11 @@ def _moment(d: date, mins: int, lat, lon, m_nak: int, m_sign: int, positions_fn)
     lag_score, lag = _lagna_rating(pl)
     score = lag_score + (2 if tara in TARA_GOOD else 0) + (2 if chandra in CHANDRA_GOOD else 0)
     return {"mins": mins, "nak": nak, "pada": pada, "moon_sign": msign, "tara": tara, "chandra": chandra,
-            "rejects": rejects, "score": score, **lag}
+            "rejects": rejects, "score": score, "rajyogas": [] if rejects else rajyogas(pl), **lag}
+
+
+def _rank(w: dict) -> int:
+    return w["score"] + (RAJYOG_BONUS if w["rajyogas"] else 0)
 
 
 def _windows(d: date, p: dict, lat, lon, m_nak, m_sign, positions_fn, rejected: dict) -> List[dict]:
@@ -157,11 +216,13 @@ def _windows(d: date, p: dict, lat, lon, m_nak, m_sign, positions_fn, rejected: 
                 cur.append(m); continue
             if cur and len(cur) >= 2:        # at least 20 minutes
                 best = max(cur, key=lambda x: x["score"])
-                found.append({**best, "slot": slot["name"], "start": _fmt(cur[0]["mins"]),
+                # only yogas present through the whole window
+                yogas = [y for y in best["rajyogas"] if all(y in m["rajyogas"] for m in cur)]
+                found.append({**best, "rajyogas": yogas, "slot": slot["name"], "start": _fmt(cur[0]["mins"]),
                               "end": _fmt(min(cur[-1]["mins"] + STEP_MIN, slot["end"]))})
             cur = [m] if m else []
     # de-duplicate overlapping windows (Abhijit overlaps a Chaughadiya), best first
-    found.sort(key=lambda w: -w["score"])
+    found.sort(key=lambda w: -_rank(w))
     keep = []
     for w in found:
         if all(not (_hm(w["start"]) < _hm(k["end"]) and _hm(k["start"]) < _hm(w["end"])) for k in keep):
@@ -172,7 +233,9 @@ def _windows(d: date, p: dict, lat, lon, m_nak, m_sign, positions_fn, rejected: 
 def build_delivery_date_evidence(mother_dob: str, mother_tob: str, lat: float, lon: float,
                                  start: Optional[date] = None, days: int = WINDOW_DAYS,
                                  panchang_fn: Optional[Callable] = None,
-                                 positions_fn: Optional[Callable] = None) -> dict:
+                                 positions_fn: Optional[Callable] = None,
+                                 month: Optional[str] = None) -> dict:
+    """`month` ("YYYY-MM"): the delivery month the parents chose; see the module docstring."""
     from services.muhurth_engine import _load_rules, _score_and_reasons
     if panchang_fn is None:
         from services.panchang_engine import calculate_panchang as panchang_fn
@@ -185,7 +248,13 @@ def build_delivery_date_evidence(mother_dob: str, mother_tob: str, lat: float, l
     m_nak = nakshatra_index(mp["Moon"]["nakshatra"])
     m_sign = sign_index(mp["Moon"]["sign"])
     rules, _ = _load_rules("childbirth")
-    start = start or (datetime.utcnow() + timedelta(hours=5, minutes=30)).date() + timedelta(days=1)
+    start = start or _tomorrow_ist()
+    if month:
+        first = date.fromisoformat(f"{month}-01")
+        if (first + timedelta(days=31)).replace(day=1) <= start:
+            month = None                 # the month is over by now (late payment): the usual next 90 days
+        else:
+            start = max(start, first - timedelta(days=MONTH_LEAD_DAYS))
 
     out_days = []
     for i in range(days):
@@ -209,7 +278,7 @@ def build_delivery_date_evidence(mother_dob: str, mother_tob: str, lat: float, l
             "tithi_number": p["tithi"]["number"], "paksha": p["tithi"]["paksha"],
             "nakshatra": p["nakshatra"]["name"], "yoga": p["yoga"]["name"],
             "site_score": site_score, "site_bad": site_bad, "tithi_bad": tithi_bad, "nak_bad": nak_bad, "status": status, "windows": wins,
-            "rejected": rejected, "total": site_score + (wins[0]["score"] if wins else -99),
+            "rejected": rejected, "total": site_score + (_rank(wins[0]) if wins else -99),
         })
 
     best = sorted([x for x in out_days if x["status"] == "best"], key=lambda x: -x["total"])
@@ -238,12 +307,14 @@ def build_delivery_date_evidence(mother_dob: str, mother_tob: str, lat: float, l
         if x not in top:
             top.append(x)
     top.sort(key=lambda x: x["date"])
+    if month:
+        top = _top_for_month(out_days, month)
 
     return {
         "product": PRODUCT_SLUG, "mother": {"nakshatra": m_nak, "pada": int(mp["Moon"]["pada"]), "moon_sign": m_sign,
                                             "lagna": sign_index(mp["Lagna"]["sign"]) if "Lagna" in mp else None},
         "start": start.isoformat(), "end": (start + timedelta(days=days - 1)).isoformat(),
-        "days": out_days, "top": top,
+        "days": out_days, "top": top, "month": month,
         "counts": {s: sum(1 for x in out_days if x["status"] == s) for s in ("best", "ok", "avoid")},
     }
 

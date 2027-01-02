@@ -395,6 +395,14 @@ def validate_report_order_fields(product: ReportProduct, payload: Dict[str, Any]
             partner_payload = candidate_partner
             if "dob" in partner_payload:
                 _validate_dob(partner_payload.get("dob"), "partner.dob")
+        if getattr(product, "report_slug", None) == BABY_DELIVERY_DATE_SLUG:
+            # Optional delivery month ("YYYY-MM"). Stored in partner_payload: this product has no partner.
+            from modules.payments.delivery_date_evidence import parse_delivery_month
+            try:
+                month = parse_delivery_month(payload.get("delivery_month"))
+            except ValueError as exc:
+                raise OrderValidationError(str(exc)) from exc
+            partner_payload = {"delivery_month": month} if month else None
     return partner_payload
 
 

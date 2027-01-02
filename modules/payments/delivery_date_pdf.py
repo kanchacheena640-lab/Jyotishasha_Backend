@@ -19,6 +19,8 @@ MONTHS_HI = ["जनवरी", "फ़रवरी", "मार्च", "अप
 ORD_HI = {1: "पहले", 2: "दूसरे", 3: "तीसरे", 4: "चौथे", 5: "पाँचवें", 6: "छठे", 7: "सातवें", 8: "आठवें",
           9: "नौवें", 10: "दसवें", 11: "ग्यारहवें", 12: "बारहवें"}
 SLOT_HI = {"Amrit": "अमृत", "Shubh": "शुभ", "Labh": "लाभ", "Abhijit": "अभिजित"}
+MAHAPURUSH = {"ruchaka": ("Ruchaka", "रुचक"), "bhadra": ("Bhadra", "भद्र"), "hamsa": ("Hamsa", "हंस"),
+              "malavya": ("Malavya", "मालव्य"), "shasha": ("Shasha", "शश")}
 WEEK_HEAD = {"en": ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"],
              "hi": ["रवि", "सोम", "मंगल", "बुध", "गुरु", "शुक्र", "शनि"]}
 
@@ -43,6 +45,13 @@ T = {
         "baby": "Baby at this time", "baby_line": "Lagna {l} · Rashi {r} · {n} nakshatra, pada {p} · Name letter <b>{a}</b>",
         "lord": "Lagna lord {p} in the {h} house (strong)", "jup": "Jupiter in the {h} house (blessing)",
         "gaja": "Gajakesari Yog in the baby's chart",
+        "month": "Delivery month you chose", "near": "nearest",
+        "near_note": "{m} has {n} dates that fit the mother's Kundali. The dates marked \"nearest\" are the closest good dates outside that month.",
+        "raj": "Rajyog", "raj_yes": "Yes",
+        "raj_line": "Rajyog in the baby's chart at this time",
+        "raj_kt": "{a} and {b} (lords of a kendra and a trikona) are linked", "raj_yk": "{a} rules both a kendra and a trikona and is well placed",
+        "raj_mp": "{y} Yog ({a} strong in a kendra)",
+        "how4": "<b>Rajyog:</b> the baby's chart at each time is checked for a link between kendra and trikona lords, a well-placed yogakaraka planet, and the five Panch Mahapurush yogas. A date without a rajyog in this list is also an auspicious date.",
         "cal": "90-day calendar", "leg_best": "Best", "leg_ok": "Okay", "leg_avoid": "Avoid",
         "cal_note": "Time in a green or yellow box is the best time window of that day.",
         "all": "All good dates with time", "status": "Type",
@@ -81,6 +90,13 @@ T = {
         "baby": "इस समय जन्म हो तो बच्चे की कुंडली", "baby_line": "लग्न {l} · राशि {r} · {n} नक्षत्र, चरण {p} · नाम अक्षर <b>{a}</b>",
         "lord": "लग्नेश {p} {h} भाव में (मजबूत)", "jup": "गुरु {h} भाव में (आशीर्वाद)",
         "gaja": "बच्चे की कुंडली में गजकेसरी योग",
+        "month": "आपका चुना हुआ महीना", "near": "सबसे पास",
+        "near_note": "{m} में माँ की कुंडली से मिलने वाली {n} तारीखें हैं। \"सबसे पास\" लिखी तारीखें उस महीने के बाहर की सबसे नज़दीकी अच्छी तारीखें हैं।",
+        "raj": "राजयोग", "raj_yes": "हाँ",
+        "raj_line": "इस समय बच्चे की कुंडली में राजयोग",
+        "raj_kt": "{a} और {b} (केंद्र और त्रिकोण के स्वामी) का संबंध", "raj_yk": "{a} केंद्र और त्रिकोण दोनों का स्वामी और अच्छे भाव में",
+        "raj_mp": "{y} योग ({a} केंद्र में मजबूत)",
+        "how4": "<b>राजयोग:</b> हर समय पर बच्चे की कुंडली में केंद्र और त्रिकोण के स्वामियों का संबंध, अच्छे भाव में बैठा योगकारक ग्रह और पंच महापुरुष योग देखे जाते हैं। इस सूची की जिस तारीख पर राजयोग नहीं है, वह भी शुभ तारीख है।",
         "cal": "90 दिन का कैलेंडर", "leg_best": "सबसे शुभ", "leg_ok": "ठीक", "leg_avoid": "टालें",
         "cal_note": "हरे या पीले खाने में लिखा समय उस दिन का सबसे अच्छा समय है।",
         "all": "सभी अच्छी तारीखें और समय", "status": "प्रकार",
@@ -121,6 +137,19 @@ def _tithi(name: str, lang: str) -> str:
     return TITHI_HI.get(name, name)
 
 
+def _month_title(y: int, m: int, lang: str) -> str:
+    return f"{MONTHS_HI[m - 1]} {y}" if lang == "hi" else f"{calendar.month_name[m]} {y}"
+
+
+def _rajyog_text(y: dict, lang: str) -> str:
+    t, names = T[lang], [planet_name(p, lang) for p in y["planets"]]
+    if y["kind"] == "mahapurush":
+        return t["raj_mp"].format(y=MAHAPURUSH[y["name"]][1 if lang == "hi" else 0], a=names[0])
+    if y["kind"] == "yogakaraka":
+        return t["raj_yk"].format(a=names[0])
+    return t["raj_kt"].format(a=names[0], b=names[1])
+
+
 def _window_view(w: dict, lang: str) -> dict:
     t = T[lang]
     why = []
@@ -136,7 +165,7 @@ def _window_view(w: dict, lang: str) -> dict:
         "baby": t["baby_line"].format(l=sign_name(w["lagna"], lang), r=sign_name(w["moon_sign"], lang),
                                       n=nak_name(w["nak"], lang), p=w["pada"], a=naamakshar(w["nak"], w["pada"], lang)),
         "lagna": sign_name(w["lagna"], lang), "akshar": naamakshar(w["nak"], w["pada"], lang),
-        "why": why,
+        "why": why, "rajyogas": [_rajyog_text(y, lang) for y in w["rajyogas"]],
         "tara": t["tara"].format(t=tara_name(w["tara"], lang), q=t["good"] if w["tara"] in TARA_GOOD else t["neutral"]),
         "chandra": t["chandra"].format(h=_ord(w["chandra"], lang), q=t["good"] if w["chandra"] in CHANDRA_GOOD else t["neutral"]),
     }
@@ -180,8 +209,7 @@ def _calendar(ev: dict, lang: str) -> list:
                 row.append({"day": d.day if d.month == m else "", "status": x["status"] if x else "none",
                             "time": x["windows"][0]["start"] if x and x["windows"] and x["status"] != "avoid" else ""})
             weeks.append(row)
-        title = f"{MONTHS_HI[m - 1]} {y}" if lang == "hi" else f"{calendar.month_name[m]} {y}"
-        months.append({"title": title, "weeks": weeks})
+        months.append({"title": _month_title(y, m, lang), "weeks": weeks})
         y, m = (y + 1, 1) if m == 12 else (y, m + 1)
     return months
 
@@ -195,6 +223,10 @@ def build_context(ev: dict, mother: dict, lang: str, is_sample: bool = False) ->
         if x["status"] == "avoid":
             avoid[_avoid_reason(x)].append(_d(x["date"])[:5])
     mo = ev["mother"]
+    month = ev.get("month")
+    top = [{**_day_view(x, lang), "near": bool(month) and x["date"][:7] != month} for x in ev["top"]]
+    month_title = _month_title(int(month[:4]), int(month[5:]), lang) if month else ""
+    inside = sum(1 for d in top if not d["near"])
     loc = "/hi" if lang == "hi" else ""
     return {
         "t": t, "lang": lang, "is_sample": is_sample, "fonts": os.path.join(BASE_DIR, "fonts"),
@@ -202,7 +234,8 @@ def build_context(ev: dict, mother: dict, lang: str, is_sample: bool = False) ->
                    "rashi": sign_name(mo["moon_sign"], lang)},
         "window": f"{_d(ev['start'])} – {_d(ev['end'])}",
         "summary": t["summary"].format(b=ev["counts"]["best"], o=ev["counts"]["ok"], a=ev["counts"]["avoid"]),
-        "top": [_day_view(x, lang) for x in ev["top"]],
+        "top": top, "month_title": month_title,
+        "near_note": t["near_note"].format(m=month_title, n=inside) if month and inside < len(top) else "",
         "good": good, "avoid": [(t[k], v) for k, v in avoid.items() if v],
         "months": _calendar(ev, lang), "week_head": WEEK_HEAD[lang],
         "baby_url": f"{SITE}/reports/baby_janam_kundali_report",
