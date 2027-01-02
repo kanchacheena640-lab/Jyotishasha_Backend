@@ -219,7 +219,7 @@ class AstrologerAppTests(unittest.TestCase):
     def test_facts_text(self):
         text = facts.text(facts.read(FACTS), "शादी कब होगी", date(2027, 1, 2))
         self.assertIn("- 7 (Pisces): lord Jupiter in house 11; occupants none;", text)
-        self.assertIn("Moon: Taurus 20.2°, Rohini pada 4; house 9; lord of 11; aspects houses 3; exalted", text)
+        self.assertIn("Moon: Taurus 20.2°, Rohini pada 4; house 9; lord of 11; aspects houses 3 (7th); exalted", text)
         self.assertIn("antardasha: Venus, until 10-10-2027", text)
         self.assertIn("D9 Navamsa", text)
         self.assertNotIn("Ascendant", text)

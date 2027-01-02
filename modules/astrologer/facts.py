@@ -91,6 +91,12 @@ def read(raw) -> dict:
     return out
 
 
+def _nth(start: int, house: int) -> str:
+    """Which aspect it is: "7th", counted from the planet's own house."""
+    n = (house - start) % 12 + 1
+    return f"{n}{'rd' if n == 3 else 'th'}"
+
+
 def _planet_line(p: dict, lagna) -> str:
     nakshatra, pada = get_nakshatra_pada(p["longitude"])
     bits = [f"{p['name']}: {p['sign']} {p['longitude'] % 30:.1f}°, {nakshatra} pada {pada}"]
@@ -100,7 +106,8 @@ def _planet_line(p: dict, lagna) -> str:
         bits.append(f"house {house}")
         if lord_of:
             bits.append("lord of " + ", ".join(map(str, lord_of)))
-        bits.append("aspects houses " + ", ".join(map(str, sorted(aspect_targets(p["name"], house)))))
+        bits.append("aspects houses " + ", ".join(
+            f"{h} ({_nth(house, h)})" for h in sorted(aspect_targets(p["name"], house))))
     if p["dignity"]:
         bits.append(p["dignity"])
     bits += [word for word in ("retrograde", "combust") if p.get(word) and not (word == "retrograde" and p["name"] in ("Rahu", "Ketu"))]
@@ -126,7 +133,7 @@ def text(facts: dict, question: str, today: date, sky=None) -> str:
             sign = house_sign(lagna, h)
             row = (f"- {h} ({sign}): lord {SIGN_LORDS[sign]} in house {where[SIGN_LORDS[sign]]}; occupants "
                    f"{', '.join(n for n in GRAHAS if where[n] == h) or 'none'}; aspected by "
-                   f"{', '.join(n for n in GRAHAS if h in aspect_targets(n, where[n])) or 'none'}")
+                   f"{', '.join(f'{n} ({_nth(where[n], h)})' for n in GRAHAS if h in aspect_targets(n, where[n])) or 'none'}")
             L.append(row + (f"; ashtakavarga {facts['points'][SIGN_ORDER.index(sign)]} points" if facts["points"] else ""))
         if any(p["name"] not in GRAHAS for p in facts["planets"]):
             for varga in dict.fromkeys(["D9", *spec["vargas"]]):
