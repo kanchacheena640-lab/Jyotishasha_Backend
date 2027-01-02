@@ -35,7 +35,8 @@ def route_delivery_date_report_generation(order_id: int, reports_dir: str | None
     try:
         language = "hi" if (order.language or "en") == "hi" else "en"
         lat, lon = float(order.latitude), float(order.longitude)
-        ev = build_delivery_date_evidence(order.dob, order.tob, lat, lon)
+        ev = build_delivery_date_evidence(order.dob, order.tob, lat, lon,
+                                          month=(order.partner_payload or {}).get("delivery_month"))
         mother = {"name": order.name, "dob": order.dob, "tob": order.tob, "pob": order.pob or ""}
         base = reports_dir or REPORTS_DIR
         os.makedirs(base, exist_ok=True)

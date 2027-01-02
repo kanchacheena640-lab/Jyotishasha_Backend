@@ -63,22 +63,23 @@
     <tr><td class="k">{{ t.name }}</td><td>{{ mother.name }}</td><td class="k">{{ t.janm_nak }}</td><td>{{ mother.nak }}, {{ t.pada }} {{ mother.pada }}</td></tr>
     <tr><td class="k">{{ t.dob }}</td><td>{{ mother.dob }}</td><td class="k">{{ t.rashi }}</td><td>{{ mother.rashi }}</td></tr>
     <tr><td class="k">{{ t.tob }}</td><td>{{ mother.tob }}</td><td class="k">{{ t.window }}</td><td>{{ window }}</td></tr>
-    <tr><td class="k">{{ t.pob }}</td><td>{{ mother.pob }}</td><td></td><td></td></tr>
+    <tr><td class="k">{{ t.pob }}</td><td>{{ mother.pob }}</td>{% if month_title %}<td class="k">{{ t.month }}</td><td><b>{{ month_title }}</b></td>{% else %}<td></td><td></td>{% endif %}</tr>
   </table>
   <div class="summary">{{ summary }}</div>
 </div>
 
 <h2>{{ t.top }}</h2>
 <table class="t">
-  <tr><th>{{ t.date }}</th><th>{{ t.day }}</th><th>{{ t.time }}</th><th>{{ t.lagna }}</th><th>{{ t.akshar }}</th></tr>
+  <tr><th>{{ t.date }}</th><th>{{ t.day }}</th><th>{{ t.time }}</th><th>{{ t.lagna }}</th><th>{{ t.akshar }}</th><th>{{ t.raj }}</th></tr>
   {% for d in top %}
-  <tr><td><b>{{ d.date }}</b> <span class="tag {{ d.status }}">{{ d.tag }}</span></td><td>{{ d.weekday }}</td>
-      <td>{{ d.first.time }}</td><td>{{ d.first.lagna }}</td><td><b>{{ d.first.akshar }}</b></td></tr>
+  <tr><td><b>{{ d.date }}</b> <span class="tag {{ d.status }}">{{ d.tag }}</span>{% if d.near %} <span class="muted">{{ t.near }}</span>{% endif %}</td><td>{{ d.weekday }}</td>
+      <td>{{ d.first.time }}</td><td>{{ d.first.lagna }}</td><td><b>{{ d.first.akshar }}</b></td><td>{% if d.first.rajyogas %}{{ t.raj_yes }}{% else %}–{% endif %}</td></tr>
   {% endfor %}
 </table>
+{% if near_note %}<div class="muted" style="margin-top:2mm">{{ near_note }}</div>{% endif %}
 
 <h2>{{ t.how }}</h2>
-<ul><li>{{ t.how1|safe }}</li><li>{{ t.how2|safe }}</li><li>{{ t.how3|safe }}</li></ul>
+<ul><li>{{ t.how1|safe }}</li><li>{{ t.how2|safe }}</li><li>{{ t.how3|safe }}</li><li>{{ t.how4|safe }}</li></ul>
 
 <h2 class="pb">{{ t.detail }}</h2>
 {% for d in top %}
@@ -90,6 +91,7 @@
     <span class="time">{{ w.time }}</span> <span class="muted">· {{ w.slot }}</span><br>
     {{ t.baby }}: {{ w.baby|safe }}<br>
     <span class="muted">{{ w.tara }} · {{ w.chandra }}{% for y in w.why %} · {{ y }}{% endfor %}</span>
+    {% if w.rajyogas %}<br><b>{{ t.raj_line }}:</b> {{ w.rajyogas|join(' · ') }}{% endif %}
   </div>
   {% endfor %}
 </div>
