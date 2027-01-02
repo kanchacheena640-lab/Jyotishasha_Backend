@@ -86,7 +86,6 @@ def _valid_tz(value):
 def api_panchang():
     try:
         data = request.get_json() or {}
-        print(">> Panchang Payload Received:", data)
 
         lat = float(data.get("latitude", 28.61))
         lon = float(data.get("longitude", 77.23))
@@ -138,7 +137,6 @@ def api_muhurth_list():
     """
     try:
         data = request.get_json() or {}
-        print(">> Muhurth Payload Received:", data)
 
         activity = data.get("activity")
         error = _activity_error(activity)
@@ -213,7 +211,6 @@ def api_muhurth_month():
     try:
         data = request.get_json() or {}
 
-        print(">> Muhurth Month Payload Received:", data)
 
         activity = data.get("activity")
         error = _activity_error(activity)

@@ -329,11 +329,6 @@ def love_marriage_probability():
             "chart_data_partner": build_chart_data(kundali_partner) if kundali_partner else {},
         }
 
-        # 🔍 DEBUG (temporary)
-        print("DEBUG case →", case)
-        print("DEBUG user asc →", compiler_payload["chart_data_user"].get("ascendant"))
-        print("DEBUG user planets →", len(compiler_payload["chart_data_user"].get("planets", [])))
-
         out = compile_love_marriage_probability(compiler_payload)
         return jsonify({"ok": True, "data": out}), 200
 

@@ -865,7 +865,7 @@ def _generate_and_send_report_core(order_id):
             # before the real SMTP outcome is already known.
             try:
                 deliver_generated_report(order_id, output_path, send_email_fn=send_email)
-                print(f"[Task] ✅ Email sent to {order['email']}")
+                print(f"[Task] ✅ Email sent for order {order_id}")
             except Exception as email_exc:
                 print(f"[Task] ❌ Error sending report email: {email_exc}")
                 # Deliberately NOT re-raised -- report generation already
