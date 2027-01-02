@@ -116,6 +116,7 @@ from modules.models_asknow_request import AskNowRequest
 # modules/models_notification.py or the root-level models_notification_log.py
 # (both confirmed dead/unimported anywhere in this codebase).
 from notifications.notification_models import NotificationLog, UserNotification
+from notifications.notification_prefs import NotificationPrefs
 
 # P0 -- Campaign C (N3-N6, postdates this file's original D0.1 audit).
 # See _delete_campaign_c_recipient_history()'s own docstring for why
@@ -218,6 +219,7 @@ _PERSONAL_CHILD_LOOKUPS = [
     (AIReport, "profile_id"),             # FK -> app_users.id
     (UserNotification, "user_id"),        # no FK; app_users.id by convention
     (NotificationLog, "user_id"),         # no FK; app_users.id by convention
+    (NotificationPrefs, "user_id"),       # no FK; app_users.id by convention
     (DailyPersonalizedCache, "profile_id"),  # carries BOTH user_id (users.id) and profile_id (app_users.id) as separate columns -- profile_id is the one that matches app_users.id
     (FreeDailyQuestion, "user_id"),       # no FK; app_users.id by convention
     (AskNowRequest, "user_id"),           # no FK; app_users.id by convention (stored Ask Now answers)
