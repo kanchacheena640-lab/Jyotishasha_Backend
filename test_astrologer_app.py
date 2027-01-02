@@ -126,14 +126,17 @@ class AstrologerAppTests(unittest.TestCase):
         self.assertEqual(self.session(order="GPA.1..0")[1]["balance_percent"], 100)
         self.assertEqual(self.session(order="GPA.1..0")[1]["balance_percent"], 100)
 
-    def test_changing_the_plan_keeps_what_was_used(self):
+    def test_changing_the_plan(self):
         token = self.session()[1]["app_token"]
         self.ask(token, units=1_000_000)
         new = self.session("tok2", product="pro_monthly", order="GPA.2", linked="tok")[1]
-        self.assertEqual(new["balance_percent"], 60)
+        self.assertEqual(new["balance_percent"], 100)  # paid in full
         self.assertEqual(self.ask(token, "request-2")[0], 401)  # the old plan is over
+        self.ask(new["app_token"], "request-3", units=1_000_000)
         back = self.session("tok3", order="GPA.3", linked="tok2")[1]
-        self.assertEqual(back["balance_percent"], 0)
+        self.assertEqual(back["balance_percent"], 60)  # the same share as before
+        self.assertEqual(self.session("tok4", product="own_name_monthly", order="GPA.4", linked="tok3")[1]["balance_percent"], 0)
+        self.assertEqual(self.session("tok5", order="GPA.5", linked="tok4")[1]["balance_percent"], 100)
 
     def test_own_name_plan_has_no_ai(self):
         token = self.session(product="own_name_monthly")[1]["app_token"]

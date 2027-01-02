@@ -79,7 +79,9 @@ def _store(token: str, product: str, expires_at: datetime, auto_renew: bool, ord
             row = AstrologerSubscription(token_hash=token_hash, balance_order_id=order_id, used_units=0)
             old = _locked(_hash(linked)) if linked else None
             if old is not None and old.expires_at > datetime.utcnow():
-                row.used_units = old.used_units  # changing the plan does not fill the balance again
+                before, after = monthly_units(old.product), monthly_units(product)
+                if before and after <= before:  # a bigger plan is paid in full at once (the app asks Play for that)
+                    row.used_units = min(after, old.used_units * after // before)  # a smaller one is not
                 old.expires_at = datetime.utcnow()
             db.session.add(row)
         elif paid and order_id and order_id != row.balance_order_id:
